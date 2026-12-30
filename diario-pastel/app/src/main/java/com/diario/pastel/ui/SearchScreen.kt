@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -19,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -57,7 +60,7 @@ fun SearchScreen(vm: DiaryViewModel, onBack: () -> Unit, onOpen: (Long) -> Unit)
     LaunchedEffect(Unit) { focus.requestFocus() }
 
     val results = remember(entries, query, mood, favOnly) {
-        val q = query.norm().trim()
+        val q = query.norm().trim().removePrefix("#").trim()
         entries.filter { e ->
             (mood == null || e.mood == mood) &&
                 (!favOnly || e.favorite) &&
@@ -76,7 +79,7 @@ fun SearchScreen(vm: DiaryViewModel, onBack: () -> Unit, onOpen: (Long) -> Unit)
                 value = query,
                 onValueChange = { query = it },
                 singleLine = true,
-                placeholder = { Text("Buscar por texto, título ou #tag") },
+                placeholder = { Text("Buscar por texto, título ou tag") },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
@@ -101,14 +104,16 @@ fun SearchScreen(vm: DiaryViewModel, onBack: () -> Unit, onOpen: (Long) -> Unit)
             item {
                 FilterChip(
                     selected = favOnly, onClick = { favOnly = !favOnly },
-                    label = { Text("❤ Favoritos") },
+                    label = { Text("Favoritos") },
+                    leadingIcon = { Icon(Icons.Rounded.Favorite, null, tint = Color(0xFFE5688F), modifier = Modifier.size(18.dp)) },
                 )
             }
             items(Moods.indices.toList()) { i ->
                 FilterChip(
                     selected = mood == i,
                     onClick = { mood = if (mood == i) null else i },
-                    label = { Text("${Moods[i].emoji} ${Moods[i].label}") },
+                    label = { Text(Moods[i].label) },
+                    leadingIcon = { MoodFace(i, 20.dp) },
                 )
             }
         }
@@ -126,7 +131,7 @@ fun SearchScreen(vm: DiaryViewModel, onBack: () -> Unit, onOpen: (Long) -> Unit)
                 Modifier.fillMaxWidth().padding(top = 64.dp, start = 32.dp, end = 32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("🔍", fontSize = 56.sp)
+                MoodFace(6, 64.dp)
                 Text(
                     if (filtering) "Nada encontrado por aqui" else "Digite algo para procurar nos seus registros",
                     fontSize = 16.sp, textAlign = TextAlign.Center,
@@ -144,7 +149,6 @@ fun SearchScreen(vm: DiaryViewModel, onBack: () -> Unit, onOpen: (Long) -> Unit)
                         entry = e,
                         onClick = { onOpen(e.id) },
                         onFavorite = { vm.toggleFavorite(e) },
-                        onDelete = null,
                     )
                 }
             }

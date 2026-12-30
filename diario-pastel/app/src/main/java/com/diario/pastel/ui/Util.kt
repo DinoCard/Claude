@@ -22,11 +22,6 @@ fun String.capitalizeFirst(): String = replaceFirstChar { it.uppercase() }
 fun String.norm(): String =
     Normalizer.normalize(this, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase()
 
-val TagRegex = Regex("#\\p{L}[\\p{L}\\p{N}_]*")
-
-fun extractTags(text: String): String =
-    TagRegex.findAll(text).map { it.value.removePrefix("#").lowercase() }.distinct().joinToString(" ")
-
 fun epochDay(millis: Long): Long =
     Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
 

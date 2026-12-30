@@ -2,26 +2,24 @@
 
 package com.diario.pastel.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -32,82 +30,89 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.diario.pastel.data.DiaryEntry
-import com.diario.pastel.data.moodOf
 import com.diario.pastel.data.tagList
 
-/** Cartão de um registro: usa a cor do tema de página escolhido para aquele dia. */
+/** Cartão de um registro: claro e leve, com o dia em destaque e o humor à direita. */
 @Composable
 fun EntryCard(
     entry: DiaryEntry,
     onClick: () -> Unit,
     onFavorite: () -> Unit,
-    onDelete: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val theme = PageThemes.byId(entry.themeId)
-    val textColor = theme.text
-    val mood = moodOf(entry.mood)
+    val accent = MoodColors[entry.mood.coerceIn(0, MoodColors.lastIndex)]
     val hasImage = entry.itemsJson.contains("\"image\"")
+    val tags = entry.tagList()
 
-    Card(
+    Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = theme.base),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        shape = RoundedCornerShape(22.dp),
+        color = Color.White.copy(alpha = .82f),
+        border = BorderStroke(1.dp, Color.White),
         modifier = modifier.fillMaxWidth(),
     ) {
-        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(48.dp)) {
-                Text(fmt("dd", entry.createdAt), fontSize = 26.sp, fontWeight = FontWeight.Bold, color = textColor)
-                Text(fmt("EEE", entry.createdAt).uppercase(), fontSize = 11.sp, color = textColor.copy(alpha = .7f))
-                Spacer(Modifier.height(6.dp))
-                Text(mood?.emoji ?: "📝", fontSize = 26.sp)
+        Row(
+            Modifier.padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Column(Modifier.width(48.dp)) {
+                DayNumeral(entry.createdAt, accent)
+                Text(
+                    fmt("MMM", entry.createdAt).removeSuffix(".").uppercase(),
+                    fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                Text(
+                    fmt("EEE", entry.createdAt).removeSuffix("."),
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             Column(Modifier.weight(1f)) {
                 Text(
                     entry.title.ifBlank { "Sem título" },
-                    fontSize = 17.sp, fontWeight = FontWeight.Bold, color = textColor,
+                    fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                    color = if (entry.title.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else Ink,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 if (entry.content.isNotBlank()) {
                     Text(
                         entry.content.replace('\n', ' ').take(160),
-                        fontSize = 14.sp, color = textColor.copy(alpha = .85f),
+                        fontSize = 14.sp, lineHeight = 20.sp,
+                        color = Ink.copy(alpha = .75f),
                         maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }
-                val tags = entry.tagList()
                 if (tags.isNotEmpty() || hasImage) {
                     Row(
-                        Modifier.padding(top = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        Modifier.padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (hasImage) {
-                            Icon(Icons.Rounded.Image, null, tint = textColor.copy(alpha = .7f), modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Image, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                         }
-                        Text(
-                            tags.take(4).joinToString("  ") { "#$it" },
-                            fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                            color = if (theme.id == 12) Color(0xFFFFE0F0) else Color(0xFF8A62D6),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
+                        tags.take(3).forEach {
+                            Text(
+                                "# $it",
+                                fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                MoodFace(entry.mood, 40.dp)
                 IconButton(onClick = onFavorite, modifier = Modifier.size(36.dp)) {
                     Icon(
                         if (entry.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = "Favoritar",
-                        tint = if (entry.favorite) Color(0xFFE5688F) else textColor.copy(alpha = .6f),
+                        tint = if (entry.favorite) Color(0xFFE5688F) else MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.size(20.dp),
                     )
-                }
-                if (onDelete != null) {
-                    IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Rounded.Delete, contentDescription = "Excluir", tint = textColor.copy(alpha = .5f))
-                    }
                 }
             }
         }

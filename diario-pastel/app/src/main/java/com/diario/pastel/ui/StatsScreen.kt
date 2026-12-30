@@ -24,6 +24,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,12 +78,12 @@ fun StatsScreen(vm: DiaryViewModel, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Stat("🔥", "${currentStreak(entries)}", "sequência atual", PastelPeach, Modifier.weight(1f))
-                Stat("🏆", "${longestStreak(entries)}", "maior sequência", PastelButter, Modifier.weight(1f))
+                Stat(Icons.Rounded.LocalFireDepartment, Color(0xFFFF9F68), "${currentStreak(entries)}", "sequência atual", PastelPeach, Modifier.weight(1f))
+                Stat(Icons.Rounded.EmojiEvents, Color(0xFFE0A800), "${longestStreak(entries)}", "maior sequência", PastelButter, Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Stat("📖", "${entries.size}", "registros", PastelLilac, Modifier.weight(1f))
-                Stat("✍️", "$words", "palavras", PastelMint, Modifier.weight(1f))
+                Stat(Icons.Rounded.AutoStories, Color(0xFF9B7EDE), "${entries.size}", "registros", PastelLilac, Modifier.weight(1f))
+                Stat(Icons.Rounded.Edit, Color(0xFF3E9B6B), "$words", "palavras", PastelMint, Modifier.weight(1f))
             }
 
             Card(
@@ -92,7 +98,7 @@ fun StatsScreen(vm: DiaryViewModel, onBack: () -> Unit) {
                     Moods.forEachIndexed { i, m ->
                         val n = moodCounts[i] ?: 0
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(m.emoji, fontSize = 22.sp, modifier = Modifier.width(34.dp))
+                            Box(Modifier.width(38.dp)) { MoodFace(i, 26.dp) }
                             Box(
                                 Modifier.weight(1f).height(14.dp).clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.surfaceVariant),
@@ -142,10 +148,10 @@ private val MoodBarColors = listOf(
 )
 
 @Composable
-private fun Stat(emoji: String, value: String, label: String, color: Color, modifier: Modifier) {
+private fun Stat(icon: ImageVector, tint: Color, value: String, label: String, color: Color, modifier: Modifier) {
     Card(modifier = modifier, shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = color)) {
         Column(Modifier.fillMaxWidth().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(emoji, fontSize = 26.sp)
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(30.dp))
             Text(value, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ink)
             Text(label, fontSize = 12.sp, color = Ink.copy(alpha = .75f))
         }

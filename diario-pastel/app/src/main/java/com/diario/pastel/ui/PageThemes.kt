@@ -83,7 +83,7 @@ private fun DrawScope.leafAt(cx: Float, cy: Float, r: Float, deg: Float) {
     }
 }
 
-private fun DrawScope.cloudAt(cx: Float, cy: Float, s: Float, color: Color) {
+internal fun DrawScope.cloudAt(cx: Float, cy: Float, s: Float, color: Color) {
     drawCircle(color, s * .5f, Offset(cx - s * .6f, cy + s * .1f))
     drawCircle(color, s * .7f, Offset(cx, cy - s * .15f))
     drawCircle(color, s * .5f, Offset(cx + s * .65f, cy + s * .1f))

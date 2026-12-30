@@ -13,6 +13,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import com.diario.pastel.data.DiaryEntry
 import com.diario.pastel.data.PageItem
 import com.diario.pastel.data.PageItemCodec
+import com.diario.pastel.data.tagList
 
 val FontOptions: List<Pair<String, FontFamily>> = listOf(
     "Padrão" to FontFamily.Default,
@@ -44,6 +45,7 @@ class EditorState {
     var favorite by mutableStateOf(false)
     var createdAt by mutableLongStateOf(System.currentTimeMillis())
     val items = mutableStateListOf<PageItem>()
+    val tags = mutableStateListOf<String>()
 
     fun load(e: DiaryEntry) {
         id = e.id
@@ -62,6 +64,8 @@ class EditorState {
         createdAt = e.createdAt
         items.clear()
         items.addAll(PageItemCodec.decode(e.itemsJson))
+        tags.clear()
+        tags.addAll(e.tagList())
     }
 
     fun toEntry() = DiaryEntry(
@@ -78,17 +82,17 @@ class EditorState {
         hAlign = hAlign,
         vAlign = vAlign,
         itemsJson = PageItemCodec.encode(items.toList()),
-        tags = extractTags(text.text),
+        tags = tags.joinToString(" "),
         favorite = favorite,
         createdAt = createdAt,
     )
 
-    val isBlank: Boolean get() = title.isBlank() && text.text.isBlank() && items.isEmpty()
+    val isBlank: Boolean get() = title.isBlank() && text.text.isBlank() && items.isEmpty() && tags.isEmpty()
 
     /** Usada para saber se há alterações não salvas. */
     fun signature(): String = listOf(
         title, text.text, mood, themeId, fontColor, fontSize, fontFamily, bold, italic,
-        hAlign, vAlign, createdAt, PageItemCodec.encode(items.toList()),
+        hAlign, vAlign, createdAt, PageItemCodec.encode(items.toList()), tags.joinToString(" "),
     ).joinToString("\u0001")
 
     fun changeTheme(newId: Int) {
@@ -97,6 +101,10 @@ class EditorState {
         // Só troca a cor do texto se ela ainda for a sugerida pelo tema anterior.
         if (fontColor == old.text.toArgb()) fontColor = new.text.toArgb()
         themeId = newId
+    }
+
+    fun addTag(tag: String) {
+        if (tag.isNotBlank() && tag !in tags) tags.add(tag)
     }
 
     fun update(item: PageItem) {

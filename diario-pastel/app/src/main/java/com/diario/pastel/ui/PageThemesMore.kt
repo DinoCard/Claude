@@ -53,7 +53,8 @@ internal val MorePageThemes: List<PageTheme> = listOf(
     PageTheme(40, "Eucalipto", "Decorativos", Color(0xFFF2F9F4), Ink, PageInsets(40, 70, 40, 70)),
 )
 
-private fun DrawScope.vgrad(vararg c: Color) = drawRect(Brush.verticalGradient(c.toList()))
+private fun DrawScope.vgrad(a: Color, b: Color, c: Color? = null) =
+    drawRect(Brush.verticalGradient(listOfNotNull(a, b, c)))
 
 private fun DrawScope.dots(n: Int, seed: Int, maxY: Float, color: Color, px: Float) {
     val r = Random(seed)

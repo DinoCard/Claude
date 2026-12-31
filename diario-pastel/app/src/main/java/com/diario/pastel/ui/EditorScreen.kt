@@ -182,7 +182,6 @@ fun EditorScreen(entryId: Long, vm: DiaryViewModel, onClose: () -> Unit, startDa
             if (path != null) {
                 val item = PageItem(kind = "image", ref = path, x = 0.5f, y = 0.35f, scale = 1.4f)
                 state.items.add(item)
-                selectedItem = item.id
             }
         }
     }
@@ -196,7 +195,7 @@ fun EditorScreen(entryId: Long, vm: DiaryViewModel, onClose: () -> Unit, startDa
             rotation = (r.nextFloat() - .5f) * 16f,
         )
         state.items.add(item)
-        selectedItem = item.id
+        selectedItem = null
     }
 
     val theme = PageThemes.byId(state.themeId)

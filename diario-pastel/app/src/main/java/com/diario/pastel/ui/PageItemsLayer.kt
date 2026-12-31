@@ -77,7 +77,6 @@ fun PageItemsLayer(
                         .pointerInput(Unit) {
                             detectTransformGestures { _, pan, zoom, rotation ->
                                 val c = current
-                                select(c.id)
                                 update(
                                     c.copy(
                                         x = (c.x + pan.x / wPx).coerceIn(0f, 1f),

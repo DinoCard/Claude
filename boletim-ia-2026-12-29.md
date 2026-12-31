@@ -7,8 +7,8 @@
 **Modelos de linguagem**
 - **Anthropic** — Claude Opus 5.6 e Sonnet 5.6 (21/dez). Preço igual ao da família 5.5. Sonnet 5.6 virou o padrão para usuários gratuitos.
 - **OpenAI** — GPT-6.3 Astra (11/dez). Em 21/dez vieram o GPT-6.2 Cyber, voltado a cibersegurança, e o GPT-Ada, restrito a parceiros do programa Voyager.
-- **Google** — Gemini Helium (18/dez) e dois modelos de conversa ao vivo. Um deles, o Gemini Live Duplex 1, continua ouvindo e vendo enquanto fala.
-- **Outros** — Tencent Hy4.1 Flash (24/dez) e Mistral Voxtral Mini TTS 3.1 (21/dez).
+- **Google** — Gemini Live 1 e Gemini Live Duplex 1 (16/dez). O Duplex continua ouvindo e vendo enquanto fala. (A primeira versão citava um "Gemini Helium", que não encontrei em nenhuma fonte.)
+- **Outros** — Tencent Hy4.1 Flash (24/dez), modelo de pesos abertos. (O "Voxtral Mini TTS 3.1" da Mistral citado antes não foi confirmado.)
 
 **Produtos e agentes**
 - Google lançou o agente Gemini e agentes de equipe ("minis") no Workspace (9/dez).

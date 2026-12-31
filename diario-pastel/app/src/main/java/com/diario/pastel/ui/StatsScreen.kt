@@ -82,7 +82,7 @@ fun StatsScreen(vm: DiaryViewModel, onBack: () -> Unit) {
                 Stat(Icons.Rounded.EmojiEvents, Color(0xFFE0A800), "${longestStreak(entries)}", "maior sequência", PastelButter, Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Stat(Icons.Rounded.AutoStories, Color(0xFF9B7EDE), "${entries.size}", "registros", PastelLilac, Modifier.weight(1f))
+                Stat(Icons.Rounded.AutoStories, Color(0xFF4F7CAC), "${entries.size}", "registros", PastelLilac, Modifier.weight(1f))
                 Stat(Icons.Rounded.Edit, Color(0xFF3E9B6B), "$words", "palavras", PastelMint, Modifier.weight(1f))
             }
 

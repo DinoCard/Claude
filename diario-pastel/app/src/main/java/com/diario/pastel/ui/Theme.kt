@@ -8,35 +8,35 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-val Ink = Color(0xFF4A4458)
-val PastelPink = Color(0xFFFFD6E0)
-val PastelLilac = Color(0xFFE9DEFF)
-val PastelMint = Color(0xFFD3F5E4)
-val PastelPeach = Color(0xFFFFE3CC)
-val PastelSky = Color(0xFFD6EBFF)
-val PastelButter = Color(0xFFFFF5CC)
+val Ink = Color(0xFF2E3B4E)
+val PastelPink = Color(0xFFF3D9E2)
+val PastelLilac = Color(0xFFDCE4F7)
+val PastelMint = Color(0xFFD5EBE2)
+val PastelPeach = Color(0xFFF6E3D3)
+val PastelSky = Color(0xFFD3E6F8)
+val PastelButter = Color(0xFFF5EFD0)
 
 private val Scheme = lightColorScheme(
-    primary = Color(0xFF9B7EDE),
+    primary = Color(0xFF4F7CAC),
     onPrimary = Color.White,
     primaryContainer = PastelLilac,
     onPrimaryContainer = Ink,
-    secondary = Color(0xFFF08DB0),
+    secondary = Color(0xFF7B93AD),
     onSecondary = Color.White,
     secondaryContainer = PastelPink,
     onSecondaryContainer = Ink,
-    tertiary = Color(0xFF6CCBA4),
+    tertiary = Color(0xFF6FA591),
     onTertiary = Color.White,
     tertiaryContainer = PastelMint,
     onTertiaryContainer = Ink,
-    background = Color(0xFFFFF7FB),
+    background = Color(0xFFE6EFF8),
     onBackground = Ink,
-    surface = Color(0xFFFFFBFE),
+    surface = Color(0xFFF4F8FC),
     onSurface = Ink,
-    surfaceVariant = Color(0xFFF3EAFB),
-    onSurfaceVariant = Color(0xFF6E6580),
-    outline = Color(0xFFCBBFE0),
-    outlineVariant = Color(0xFFE6DDF2),
+    surfaceVariant = Color(0xFFDCE6F1),
+    onSurfaceVariant = Color(0xFF59697E),
+    outline = Color(0xFF9DB0C6),
+    outlineVariant = Color(0xFFCCD9E7),
 )
 
 private val DiarioShapes = Shapes(

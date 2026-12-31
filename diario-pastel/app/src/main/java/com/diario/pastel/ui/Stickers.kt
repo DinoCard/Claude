@@ -37,12 +37,12 @@ fun heartPath(x: Float, y: Float, w: Float, h: Float): Path = Path().apply {
 }
 
 /** Um adesivo desenhado em código (vetorial), numa área quadrada qualquer. */
-class Sticker(val id: String, val name: String, val draw: DrawScope.() -> Unit)
+class Sticker(val id: String, val name: String, val category: String = "Básicos", val draw: DrawScope.() -> Unit)
 
 object Stickers {
     private val line = Color(0xFF6E5A7E)
 
-    val all: List<Sticker> = listOf(
+    private val basics: List<Sticker> = listOf(
         Sticker("heart", "Coração") {
             val w = size.width; val h = size.height
             val p = heartPath(w * .08f, h * .08f, w * .84f, h * .84f)
@@ -211,6 +211,10 @@ object Stickers {
             }
         },
     )
+
+    val categories = listOf("Básicos", "Amor", "Bichinhos", "Escola", "Natureza", "Clima", "Comida", "Festa")
+
+    val all: List<Sticker> = basics + MoreStickers
 
     private val byId = all.associateBy { it.id }
     fun get(id: String): Sticker? = byId[id]

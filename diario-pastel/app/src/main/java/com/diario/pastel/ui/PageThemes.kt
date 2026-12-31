@@ -33,9 +33,9 @@ class PageTheme(
 )
 
 object PageThemes {
-    val categories = listOf("Simples", "Cartas", "Memos", "Decorativos")
+    val categories = listOf("Simples", "Cartas", "Memos", "Decorativos", "Paisagens", "Noite", "Fofos", "Estações")
 
-    val all = listOf(
+    private val basic = listOf(
         PageTheme(0, "Papel", "Simples", Color(0xFFFFFBF2), Ink, PageInsets(20, 16, 20, 16)),
         PageTheme(1, "Pautado", "Simples", Color(0xFFFDF8FF), Ink, PageInsets(52, 16, 20, 16)),
         PageTheme(2, "Quadriculado", "Simples", Color(0xFFF1FFF9), Ink, PageInsets(20, 16, 20, 16)),
@@ -53,6 +53,8 @@ object PageThemes {
         PageTheme(14, "Aquarela", "Decorativos", Color(0xFFFFF4F8), Ink, PageInsets(24, 24, 24, 24)),
     )
 
+    val all: List<PageTheme> = basic + MorePageThemes
+
     fun byId(id: Int): PageTheme = all.firstOrNull { it.id == id } ?: all[0]
 }
 
@@ -69,7 +71,7 @@ private fun DrawScope.stripeBand(y: Float, band: Float, seg: Float, c1: Color, c
     }
 }
 
-private fun DrawScope.flowerAt(cx: Float, cy: Float, r: Float, petal: Color) {
+internal fun DrawScope.flowerAt(cx: Float, cy: Float, r: Float, petal: Color) {
     for (i in 0 until 5) {
         val a = i * 2 * PI / 5 - PI / 2
         drawCircle(petal, r * .5f, Offset(cx + (cos(a) * r * .55f).toFloat(), cy + (sin(a) * r * .55f).toFloat()))
@@ -278,6 +280,6 @@ fun DrawScope.drawPage(id: Int, preview: Boolean) {
             blob(w * .3f, h * .75f, w * .6f, Color(0x88C9B6FF))
             blob(w * .8f, h * .95f, w * .5f, Color(0x88A8E6CF))
         }
-        else -> drawRect(theme.base)
+        else -> if (!drawMorePage(id, preview)) drawRect(theme.base)
     }
 }

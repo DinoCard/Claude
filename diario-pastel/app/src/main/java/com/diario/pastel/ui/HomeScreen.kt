@@ -2,12 +2,6 @@
 
 package com.diario.pastel.ui
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -33,7 +26,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -86,7 +80,8 @@ fun HomeScreen(
     onNew: () -> Unit,
     onOpen: (Long) -> Unit,
     onSearch: () -> Unit,
-    onStats: () -> Unit,
+    onCalendar: () -> Unit,
+    onMore: () -> Unit,
 ) {
     val state by vm.entries.collectAsStateWithLifecycle()
     val entries = state ?: emptyList()
@@ -129,13 +124,14 @@ fun HomeScreen(
                 item { SummaryRow(entries) }
             }
 
-            if (allTags.isNotEmpty()) {
+            if (entries.isNotEmpty()) {
                 item {
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        item { TagFilterChip("Tudo", tagFilter == null) { tagFilter = null } }
+                        item { TagFilterChip("Tudo", tagFilter == null && !favOnly) { tagFilter = null; favOnly = false } }
+                        item { TagFilterChip("♥ Favoritos", favOnly) { favOnly = !favOnly } }
                         items(allTags, key = { it }) { tag ->
                             TagFilterChip("# $tag", tagFilter == tag) { tagFilter = if (tagFilter == tag) null else tag }
                         }
@@ -196,19 +192,14 @@ fun HomeScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(30.dp),
         ) {
-            RoundAction(Icons.Rounded.BarChart, "Estatísticas", onClick = onStats)
+            RoundAction(Icons.Rounded.CalendarMonth, "Agenda", onClick = onCalendar)
             Box(
                 Modifier.size(70.dp).clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(Color(0xFF9B7EDE), Color(0xFFF08DB0))))
+                    .background(Brush.linearGradient(listOf(Color(0xFF6F9BC8), Color(0xFF4F7CAC))))
                     .clickable(onClick = onNew),
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Rounded.Add, contentDescription = "Escrever", tint = Color.White, modifier = Modifier.size(34.dp)) }
-            RoundAction(
-                if (favOnly) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                "Favoritos",
-                tint = if (favOnly) Color(0xFFE5688F) else MaterialTheme.colorScheme.onSurfaceVariant,
-                onClick = { favOnly = !favOnly },
-            )
+            RoundAction(Icons.Rounded.GridView, "Mais", onClick = onMore)
         }
     }
 
@@ -276,7 +267,7 @@ private fun SummaryRow(entries: List<DiaryEntry>) {
             Icon(Icons.Rounded.LocalFireDepartment, null, tint = Color(0xFFFF9F68))
         }
         StatPill(Modifier.weight(1f), "${entries.size}", "registros") {
-            Icon(Icons.Rounded.AutoStories, null, tint = Color(0xFF9B7EDE))
+            Icon(Icons.Rounded.AutoStories, null, tint = Color(0xFF4F7CAC))
         }
         StatPill(Modifier.weight(1f), Moods.getOrNull(topMood ?: -1)?.label ?: "—", "humor mais comum") {
             MoodFace(topMood ?: 1, 26.dp)
@@ -302,18 +293,12 @@ private fun StatPill(modifier: Modifier, value: String, label: String, icon: @Co
 
 @Composable
 private fun EmptyState(filtered: Boolean) {
-    val inf = rememberInfiniteTransition(label = "bounce")
-    val dy by inf.animateFloat(
-        -8f, 8f,
-        infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "dy",
-    )
     Column(
         Modifier.fillMaxWidth().padding(vertical = 40.dp, horizontal = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.size(104.dp).offset(y = dy.dp).clip(CircleShape).background(Color.White.copy(alpha = .7f)),
+            Modifier.size(104.dp).clip(CircleShape).background(Color.White.copy(alpha = .7f)),
             contentAlignment = Alignment.Center,
         ) { MoodFace(1, 64.dp) }
         Spacer(Modifier.height(16.dp))

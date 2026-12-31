@@ -11,11 +11,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -59,6 +54,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -134,10 +130,10 @@ import java.util.UUID
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
-private enum class Panel { None, Theme, Stickers, Font }
+private enum class Panel { None, Theme, Stickers, Font, Lists }
 
 @Composable
-fun EditorScreen(entryId: Long, vm: DiaryViewModel, onClose: () -> Unit) {
+fun EditorScreen(entryId: Long, vm: DiaryViewModel, onClose: () -> Unit, startDay: Long = -1L) {
     val state = remember { EditorState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -154,6 +150,10 @@ fun EditorScreen(entryId: Long, vm: DiaryViewModel, onClose: () -> Unit) {
 
     LaunchedEffect(entryId) {
         if (entryId > 0) vm.get(entryId)?.let { state.load(it) }
+        else if (startDay >= 0) {
+            state.createdAt = java.time.LocalDate.ofEpochDay(startDay).atTime(java.time.LocalTime.now())
+                .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        }
         initialSignature = state.signature()
         loaded = true
     }
@@ -252,7 +252,7 @@ fun EditorScreen(entryId: Long, vm: DiaryViewModel, onClose: () -> Unit) {
                         ) {
                             BasicTextField(
                                 value = state.text,
-                                onValueChange = { state.text = it },
+                                onValueChange = { state.text = continueList(state.text, it) },
                                 textStyle = style,
                                 cursorBrush = SolidColor(color),
                                 modifier = Modifier
@@ -293,11 +293,7 @@ fun EditorScreen(entryId: Long, vm: DiaryViewModel, onClose: () -> Unit) {
 
             // ── painéis e barra de ferramentas flutuantes ───────────
             Column(Modifier.align(Alignment.BottomCenter)) {
-                AnimatedVisibility(
-                    visible = panel != Panel.None,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut(),
-                ) {
+                if (panel != Panel.None) {
                     Surface(
                         color = Color.White,
                         shape = RoundedCornerShape(28.dp),
@@ -311,6 +307,7 @@ fun EditorScreen(entryId: Long, vm: DiaryViewModel, onClose: () -> Unit) {
                                 onEmoji = { addSticker("emoji", it) },
                             )
                             Panel.Font -> FontPanel(state)
+                            Panel.Lists -> ListPanel { st -> state.text = applyListStyle(state.text, st); panel = Panel.None; focusRequester.requestFocus() }
                             Panel.None -> {}
                         }
                     }
@@ -327,6 +324,9 @@ fun EditorScreen(entryId: Long, vm: DiaryViewModel, onClose: () -> Unit) {
                     ) {
                         ToolIcon(Icons.Rounded.Palette, "Tema da página", panel == Panel.Theme) {
                             panel = if (panel == Panel.Theme) Panel.None else Panel.Theme
+                        }
+                        ToolIcon(Icons.AutoMirrored.Rounded.FormatListBulleted, "Lista", panel == Panel.Lists) {
+                            panel = if (panel == Panel.Lists) Panel.None else Panel.Lists
                         }
                         ToolIcon(Icons.Rounded.Image, "Inserir imagem", false) {
                             imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -658,19 +658,23 @@ private fun ThemePanel(selected: Int, onPick: (PageTheme) -> Unit) {
 
 @Composable
 private fun StickerPanel(onSticker: (String) -> Unit, onEmoji: (String) -> Unit) {
+    val tabs = Stickers.categories + "Emojis"
     var tab by remember { mutableStateOf(0) }
     Column(Modifier.padding(top = 14.dp)) {
-        Row(Modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Desenhados") })
-            FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Emojis") })
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            tabs.forEachIndexed { i, name -> FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(name) }) }
         }
+        val list = if (tab < Stickers.categories.size) Stickers.all.filter { it.category == tabs[tab] } else emptyList()
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(64.dp),
-            modifier = Modifier.height(200.dp).padding(horizontal = 14.dp),
+            columns = GridCells.Adaptive(68.dp),
+            modifier = Modifier.height(260.dp).padding(horizontal = 14.dp),
             contentPadding = PaddingValues(vertical = 8.dp),
         ) {
-            if (tab == 0) {
-                items(Stickers.all, key = { it.id }) { s ->
+            if (tab < Stickers.categories.size) {
+                items(list, key = { it.id }) { s ->
                     Box(
                         Modifier.padding(4.dp).aspectRatio(1f).clip(RoundedCornerShape(18.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant)
@@ -691,12 +695,42 @@ private fun StickerPanel(onSticker: (String) -> Unit, onEmoji: (String) -> Unit)
     }
 }
 
+// ───────────────────────────── painel: listas ─────────────────────────────
+
+@Composable
+private fun ListPanel(onPick: (ListStyle) -> Unit) {
+    Column(Modifier.padding(16.dp)) {
+        Text("Lista", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Ink, modifier = Modifier.padding(bottom = 8.dp))
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(3),
+            modifier = Modifier.height(250.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(ListStyles, key = { it.id }) { st ->
+                Column(
+                    Modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable { onPick(st) }.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    for (n in 1..3) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(st.marker ?: "$n", fontSize = 15.sp, color = Ink, modifier = Modifier.width(24.dp))
+                            Box(Modifier.height(5.dp).weight(1f).clip(CircleShape).background(MaterialTheme.colorScheme.outlineVariant))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // ───────────────────────────── painel: fonte ─────────────────────────────
 
 @Composable
 private fun FontPanel(state: EditorState) {
     Column(
-        Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         SectionLabel("COR")
@@ -724,7 +758,7 @@ private fun FontPanel(state: EditorState) {
         }
 
         SectionLabel("ESTILO")
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FontOptions.forEachIndexed { i, (name, family) ->
                 FilterChip(
                     selected = state.fontFamily == i,

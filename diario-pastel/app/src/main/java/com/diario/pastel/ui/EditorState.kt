@@ -8,24 +8,56 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import com.diario.pastel.R
 import androidx.compose.ui.text.input.TextFieldValue
 import com.diario.pastel.data.DiaryEntry
 import com.diario.pastel.data.PageItem
 import com.diario.pastel.data.PageItemCodec
 import com.diario.pastel.data.tagList
 
+private fun ff(res: Int) = FontFamily(Font(res))
+
 val FontOptions: List<Pair<String, FontFamily>> = listOf(
+    // as 5 primeiras mantêm a ordem antiga (registros salvos usam o índice)
     "Padrão" to FontFamily.Default,
     "Serifada" to FontFamily.Serif,
     "Cursiva" to FontFamily.Cursive,
     "Máquina" to FontFamily.Monospace,
     "Limpa" to FontFamily.SansSerif,
+    "Dancing Script" to ff(R.font.dancing_script),
+    "Pacifico" to ff(R.font.pacifico),
+    "Lobster" to ff(R.font.lobster),
+    "Caveat" to ff(R.font.caveat),
+    "Great Vibes" to ff(R.font.great_vibes),
+    "Sacramento" to ff(R.font.sacramento),
+    "Courgette" to ff(R.font.courgette),
+    "Kaushan" to ff(R.font.kaushan),
+    "Indie Flower" to ff(R.font.indie_flower),
+    "Patrick Hand" to ff(R.font.patrick_hand),
+    "Handlee" to ff(R.font.handlee),
+    "Shadows" to ff(R.font.shadows),
+    "Gloria" to ff(R.font.gloria),
+    "Amatic" to ff(R.font.amatic_bold),
+    "Playfair" to ff(R.font.playfair),
+    "Cardo" to ff(R.font.cardo),
+    "Abril" to ff(R.font.abril_fatface),
+    "Cutive Mono" to ff(R.font.cutive_mono),
+    "Bebas Neue" to ff(R.font.bebas_neue),
+    "League Gothic" to ff(R.font.league_gothic),
+    "Quicksand" to ff(R.font.quicksand),
+    "Comfortaa" to ff(R.font.comfortaa),
+    "Fredoka" to ff(R.font.fredoka),
+    "Nunito" to ff(R.font.nunito),
+    "Josefin" to ff(R.font.josefin),
 )
 
 val TextColors: List<Int> = listOf(
-    0xFF4A4458, 0xFF2B2B2B, 0xFFD6457A, 0xFFD9534F, 0xFFE8833A, 0xFFC99A00,
-    0xFF3E9B6B, 0xFF3F7FD0, 0xFF7B5CC9, 0xFF6B4A2B, 0xFFFFFFFF, 0xFFF2E9FF,
+    0xFF2E3B4E, 0xFF000000, 0xFF5E6B7A, 0xFF8E9BAA, 0xFF6E0F1A, 0xFF9C1C5A, 0xFFD6457A, 0xFFFF6FA5,
+    0xFFD9534F, 0xFFE8833A, 0xFFF2B134, 0xFFC99A00, 0xFF7CB342, 0xFF2E7D32, 0xFF3E9B6B, 0xFF26A69A,
+    0xFF4F7CAC, 0xFF1F4E79, 0xFF3F7FD0, 0xFF4FC3F7, 0xFF7B5CC9, 0xFF5E2C91, 0xFF6B4A2B, 0xFFF3C6B8,
+    0xFFE6EEF7, 0xFFFFFFFF,
 ).map { it.toInt() }
 
 /** Tudo o que está sendo editado na página do dia. */
@@ -35,7 +67,7 @@ class EditorState {
     var text by mutableStateOf(TextFieldValue(""))
     var mood by mutableIntStateOf(1)
     var themeId by mutableIntStateOf(0)
-    var fontColor by mutableIntStateOf(0xFF4A4458.toInt())
+    var fontColor by mutableIntStateOf(0xFF2E3B4E.toInt())
     var fontSize by mutableIntStateOf(18)
     var fontFamily by mutableIntStateOf(0)
     var bold by mutableStateOf(false)

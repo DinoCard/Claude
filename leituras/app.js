@@ -1,5 +1,6 @@
 'use strict';
 const KEY = 'leituras.v1';
+const DEF_REMINDER = { enabled: false, time: '20:00', lastNotified: null };
 const $ = (s, r = document) => r.querySelector(s);
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const today = () => iso(new Date());
@@ -12,9 +13,9 @@ let editingId = null;
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && Array.isArray(s.books)) return { books: s.books, log: s.log || [], goal: s.goal || 12 };
+    if (s && Array.isArray(s.books)) return { books: s.books, log: s.log || [], goal: s.goal || 12, reminder: { ...DEF_REMINDER, ...(s.reminder || {}) } };
   } catch (e) { /* ignora */ }
-  return { books: [], log: [], goal: 12 };
+  return { books: [], log: [], goal: 12, reminder: { ...DEF_REMINDER } };
 }
 const save = () => localStorage.setItem(KEY, JSON.stringify(state));
 
@@ -170,7 +171,69 @@ function finish(b, logRest = true) {
   if (!b.startedAt) b.startedAt = b.finishedAt;
 }
 
-function render() {
+function render() { renderView(); checkReminder(); }
+
+// ---- lembretes ----
+const pad = n => String(n).padStart(2, '0');
+function reminderDue() {
+  const r = state.reminder;
+  if (!r.enabled) return false;
+  const now = new Date();
+  if (`${pad(now.getHours())}:${pad(now.getMinutes())}` < r.time) return false;
+  return !state.log.some(l => l.date === today());
+}
+function checkReminder() {
+  const box = $('#banner');
+  box.replaceChildren();
+  if (!reminderDue()) return;
+  const cur = state.books.find(b => b.status === 'reading');
+  const text = cur ? `Hora de ler! Continue “${cur.title}”.` : 'Hora de ler! Escolha um livro da fila para começar.';
+  box.append(el('div', { class: 'banner' }, el('span', {}, '📖 ' + text),
+    el('button', { onclick: () => { tab = cur ? 'reading' : 'want'; render(); } }, cur ? 'Registrar leitura' : 'Ver fila')));
+  const r = state.reminder;
+  if (r.lastNotified !== today() && 'Notification' in window && Notification.permission === 'granted') {
+    r.lastNotified = today(); save();
+    const opts = { body: text, icon: 'icon.svg', tag: 'leitura-diaria' };
+    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) navigator.serviceWorker.ready.then(reg => reg.showNotification('Minhas Leituras', opts));
+    else new Notification('Minhas Leituras', opts);
+  }
+}
+setInterval(checkReminder, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkReminder(); });
+
+function downloadIcs() {
+  const [hh, mm] = state.reminder.time.split(':');
+  const d = new Date();
+  const stamp = d.toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+  const start = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${hh}${mm}00`;
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Minhas Leituras//PT', 'BEGIN:VEVENT',
+    `UID:${uid()}@leituras`, `DTSTAMP:${stamp}`, `DTSTART:${start}`, 'DURATION:PT30M', 'RRULE:FREQ=DAILY',
+    'SUMMARY:📖 Hora de ler', 'DESCRIPTION:Lembrete diário de leitura', 'BEGIN:VALARM', 'ACTION:DISPLAY',
+    'DESCRIPTION:Hora de ler', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  const a = el('a', { href: URL.createObjectURL(new Blob([ics], { type: 'text/calendar' })), download: 'lembrete-leitura.ics' });
+  a.click(); URL.revokeObjectURL(a.href);
+}
+
+function reminderCard() {
+  const r = state.reminder;
+  const on = el('input', { type: 'checkbox', checked: r.enabled, id: 'rem-on' });
+  const time = el('input', { type: 'time', value: r.time, ariaLabel: 'Horário do lembrete' });
+  time.style.width = '120px';
+  on.addEventListener('change', () => { r.enabled = on.checked; save(); render(); });
+  time.addEventListener('change', () => { if (time.value) { r.time = time.value; r.lastNotified = null; save(); render(); } });
+  const perm = 'Notification' in window ? Notification.permission : 'unsupported';
+  const kids = [el('h3', {}, 'Lembrete diário'),
+    el('div', { class: 'progress-row' }, on, el('label', { htmlFor: 'rem-on' }, 'Lembrar-me de ler às'), time),
+    el('p', { class: 'meta' }, 'Se você não tiver registrado leitura no dia, o app mostra um aviso a partir desse horário quando estiver aberto. Para um lembrete que toca mesmo com o app fechado, adicione ao calendário do celular.')];
+  const row = el('div', { class: 'progress-row' }, el('button', { onclick: downloadIcs }, '📅 Adicionar ao calendário (.ics)'));
+  if (perm === 'default') row.append(el('button', { onclick: () => Notification.requestPermission().then(render) }, '🔔 Ativar notificações'));
+  kids.push(row);
+  if (perm === 'granted') kids.push(el('p', { class: 'meta' }, '🔔 Notificações ativadas (só com o app aberto ou em segundo plano).'));
+  if (perm === 'denied') kids.push(el('p', { class: 'meta' }, 'Notificações bloqueadas no navegador; o aviso aparece só dentro do app.'));
+  return el('div', { class: 'card' }, ...kids);
+}
+
+function renderView() {
   document.querySelectorAll('#tabs button').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
   const v = $('#view');
   v.replaceChildren();
@@ -254,6 +317,7 @@ function renderStats() {
       stat(streak, 'dias seguidos'), stat(avg, 'nota média')),
     el('div', { class: 'card' }, el('h3', {}, 'Páginas nos últimos 7 dias'),
       el('div', { class: 'chart' }, days.map(x => el('div', {}, x.pages ? String(x.pages) : '', Object.assign(el('i'), { style: `height:${(x.pages / max) * 70}%` }), x.label)))),
+    reminderCard(),
     el('div', { class: 'card' }, el('h3', {}, 'Backup'),
       el('p', { class: 'meta' }, 'Seus dados ficam só neste navegador. Exporte de vez em quando.'),
       el('div', { class: 'progress-row' },
@@ -274,7 +338,7 @@ function importData(e) {
     const s = JSON.parse(t);
     if (!Array.isArray(s.books)) throw new Error();
     if (!confirm('Substituir todos os dados atuais pelos do arquivo?')) return;
-    state = { books: s.books, log: s.log || [], goal: s.goal || 12 };
+    state = { books: s.books, log: s.log || [], goal: s.goal || 12, reminder: { ...DEF_REMINDER, ...(s.reminder || {}) } };
     save(); render();
   }).catch(() => alert('Arquivo inválido.'));
 }

@@ -51,3 +51,5 @@ button:disabled{opacity:.35;cursor:default}
 .handle:focus-visible{outline:2px solid var(--accent)}
 .card.queued{transition:transform .15s}
 .card.dragging{transition:none;position:relative;z-index:2;box-shadow:0 8px 20px #0004;cursor:grabbing}
+.banner{display:flex;gap:10px;justify-content:space-between;align-items:center;background:var(--accent2);color:#fff;border-radius:10px;padding:10px 12px;margin-bottom:12px}
+.banner button{flex:none;color:var(--ink)}

@@ -7,17 +7,18 @@ const today = () => iso(new Date());
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
 const HOSTED = !!window.LEITURAS_HOSTED; // versão publicada como página: sem rede externa, câmera, downloads diretos ou service worker
+const DEF_GOALS = { on: false, unit: 'min', daily: 30, weekly: 210 };
 let state = load();
 let tab = 'reading';
 let editingId = null;
 
-function norm(s) { return { books: s.books, log: s.log || [], goal: s.goal || 12, medals: s.medals || null, reminder: { ...DEF_REMINDER, ...(s.reminder || {}) } }; }
+function norm(s) { return { books: s.books, log: s.log || [], goal: s.goal || 12, medals: s.medals || null, goals: { ...DEF_GOALS, ...(s.goals || {}) }, reminder: { ...DEF_REMINDER, ...(s.reminder || {}) } }; }
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
     if (s && Array.isArray(s.books)) return norm(s);
   } catch (e) { /* ignora */ }
-  return { books: [], log: [], goal: 12, medals: null, reminder: { ...DEF_REMINDER } };
+  return { books: [], log: [], goal: 12, medals: null, goals: { ...DEF_GOALS }, reminder: { ...DEF_REMINDER } };
 }
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* armazenamento indisponível */ }
@@ -587,6 +588,7 @@ function renderView() {
   v.replaceChildren();
   v.classList.toggle('enter', lastTab !== tab); lastTab = tab;
   if (tab === 'stats') { v.append(...renderStats().filter(Boolean)); return; }
+  if (tab === 'reading') v.append(goalsBanner());
   let list = tab === 'want' ? queue() : state.books.filter(b => b.status === tab)
     .sort((a, b) => (b.finishedAt || b.startedAt || b.addedAt || '').localeCompare(a.finishedAt || a.startedAt || a.addedAt || ''));
   if (tab === 'want' && list.length) {
@@ -740,6 +742,7 @@ function renderStats() {
         el('span', { class: 'val' }, x.pages ? String(x.pages) : ''),
         el('div', { class: 'col' }, Object.assign(el('i', { class: x.pages ? '' : 'zero' }), { style: `height:${x.pages ? Math.max(8, (x.pages / max) * 100) : 5}%` })),
         x.label)))),
+    goalsCard(),
     medalsCard(),
     monthsCard(done),
     genreCard(done),
@@ -754,6 +757,65 @@ function renderStats() {
         el('input', { id: 'file', type: 'file', accept: 'application/json', hidden: true, onchange: importData })))
   ];
 }
+// ---- metas diária e semanal ----
+const fmtMin = m => { const h = Math.floor(m / 60), r = m % 60; return h ? `${h}h${r ? pad(r) : ''}` : `${m}min`; };
+const fmtGoal = n => state.goals.unit === 'min' ? fmtMin(n) : `${n} ${n === 1 ? 'pág' : 'págs'}`;
+function goalSum(from, to) {
+  const k = state.goals.unit === 'min' ? 'min' : 'pages';
+  return state.log.filter(l => l.date >= from && l.date <= to).reduce((s, l) => s + (l[k] || 0), 0);
+}
+function weekRange() {
+  const d = new Date(); d.setDate(d.getDate() - (d.getDay() + 6) % 7);
+  const e = new Date(d); e.setDate(e.getDate() + 6);
+  return [iso(d), iso(e)];
+}
+function goalBar(label, cur, target) {
+  const pc = Math.min(100, Math.round(cur / target * 100)), ok = cur >= target;
+  return el('div', { class: 'goalrow' },
+    el('div', { class: 'pline' }, el('span', {}, label), el('span', {}, el('b', {}, fmtGoal(cur)), ` / ${fmtGoal(target)}` + (ok ? ' ✓' : ''))),
+    el('div', { class: 'pbar' + (ok ? ' ok' : '') }, Object.assign(el('i'), { style: `width:${pc}%` })));
+}
+function goalsBanner() {
+  const g = state.goals;
+  if (!g.on) return el('button', { type: 'button', class: 'dice', onclick: () => { tab = 'stats'; render(); } }, '🎯 Definir metas diária e semanal');
+  const [w0, w1] = weekRange(), t = today();
+  const c = el('div', { class: 'card goalcard' }, goalBar('Meta de hoje', goalSum(t, t), g.daily), goalBar('Meta da semana', goalSum(w0, w1), g.weekly));
+  if (g.unit === 'min') {
+    const inp = el('input', { type: 'number', min: 1, max: 600, inputMode: 'numeric', placeholder: 'min', ariaLabel: 'Minutos lidos' });
+    const cur = state.books.find(b => b.status === 'reading');
+    c.append(el('div', { class: 'controls', style: 'margin-top:10px' }, inp,
+      el('button', { class: 'primary', onclick: () => {
+        const m = Math.round(Number(inp.value));
+        if (!(m >= 1 && m <= 600)) return;
+        state.log.push({ id: uid(), bookId: cur ? cur.id : null, date: today(), pages: 0, min: m }); save(); render();
+      } }, '+ Registrar minutos'),
+      el('span', { class: 'spacer' }),
+      el('button', { class: 'ghostbtn', onclick: () => { tab = 'stats'; render(); } }, 'Editar metas')));
+  } else c.append(el('div', { class: 'controls', style: 'margin-top:8px' }, el('span', { class: 'meta' }, 'Conta as páginas que você registra nos livros.'), el('span', { class: 'spacer' }),
+    el('button', { class: 'ghostbtn', onclick: () => { tab = 'stats'; render(); } }, 'Editar metas')));
+  return c;
+}
+function goalsCard() {
+  const g = state.goals;
+  const on = el('input', { type: 'checkbox', checked: g.on, id: 'goal-on', class: 'switch', role: 'switch' });
+  const unit = el('select', { ariaLabel: 'Unidade das metas' }, el('option', { value: 'min' }, 'Minutos'), el('option', { value: 'pag' }, 'Páginas'));
+  unit.value = g.unit === 'pag' ? 'pag' : 'min';
+  const day = el('input', { type: 'number', min: 1, value: g.daily, inputMode: 'numeric', ariaLabel: 'Meta diária' });
+  const week = el('input', { type: 'number', min: 1, value: g.weekly, inputMode: 'numeric', ariaLabel: 'Meta semanal' });
+  const upd = () => {
+    g.on = on.checked; g.unit = unit.value;
+    g.daily = Math.max(1, Math.round(Number(day.value)) || 1); g.weekly = Math.max(1, Math.round(Number(week.value)) || 1);
+    save(); hint.textContent = hintText();
+  };
+  const hintText = () => g.unit === 'min' ? `Diária: ${fmtMin(g.daily)} · semanal: ${fmtMin(g.weekly)}. Use o cronômetro ou registre minutos na aba Lendo.` : `Diária: ${g.daily} págs · semanal: ${g.weekly} págs.`;
+  const hint = el('p', { class: 'meta', style: 'margin:10px 0 0' }, hintText());
+  [on, unit, day, week].forEach(n => n.addEventListener('change', () => { const was = g.unit; upd(); if (g.unit !== was) { if (g.unit === 'pag') { day.value = g.daily = 20; week.value = g.weekly = 140; } else { day.value = g.daily = 30; week.value = g.weekly = 210; } save(); hint.textContent = hintText(); } }));
+  return el('div', { class: 'card' }, el('h2', {}, '🎯 Metas de leitura'),
+    el('div', { class: 'toggle' }, el('label', { htmlFor: 'goal-on' }, 'Ativar metas'), on),
+    el('div', { class: 'two', style: 'margin-top:10px' }, el('label', {}, 'Meta diária', day), el('label', {}, 'Meta semanal', week)),
+    el('label', { style: 'display:block;margin-top:10px' }, 'Medir em', unit), hint);
+}
+
 // ---- medalhas ----
 function bestStreak() {
   const ds = [...new Set(state.log.map(l => l.date))].sort();
@@ -893,7 +955,7 @@ function daysCard() {
     rows.length > shown.length ? el('p', { class: 'meta', style: 'margin:8px 0 0' }, `Mostrando os ${shown.length} mais recentes de ${rows.length}.`) : null);
 }
 
-const APP_VERSION = 'v24';
+const APP_VERSION = 'v25';
 function searchCard() {
   const inp = el('input', { type: 'text', value: gbKey(), placeholder: 'Cole aqui (opcional)', autocomplete: 'off', spellcheck: false, ariaLabel: 'Chave da API do Google Livros' });
   inp.addEventListener('change', () => { try { const v = inp.value.trim(); if (v) localStorage.setItem('leituras.gbkey', v); else localStorage.removeItem('leituras.gbkey'); } catch (e) { /* ok */ } });

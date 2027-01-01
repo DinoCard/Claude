@@ -246,3 +246,7 @@ dialog[open]{animation:sheet .32s cubic-bezier(.2,.8,.2,1)}
 
 .card.rec{background:linear-gradient(160deg,var(--primary-soft),var(--surface) 70%);margin-bottom:12px}
 .rectop{display:flex;justify-content:space-between;align-items:center}
+
+.goalcard{margin-bottom:14px}
+.goalrow+.goalrow{margin-top:12px}
+.pbar.ok i{background:linear-gradient(90deg,#f0a04b,#e58a4b)}

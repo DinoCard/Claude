@@ -174,3 +174,8 @@ dialog[open]{animation:sheet .32s cubic-bezier(.2,.8,.2,1)}
 .controls .finish{flex-basis:100%;background:var(--primary-soft);color:var(--primary)}
 .starpick button{color:var(--muted)!important;opacity:.4;filter:none!important}
 .starpick button.on{color:var(--accent)!important;opacity:1}
+
+/* painel: ações sempre visíveis no rodapé */
+#form{padding-bottom:0}
+#form .actions{position:sticky;bottom:0;margin:18px -20px 0;padding:12px 20px calc(12px + var(--safe-b));background:var(--surface);border-top:1px solid var(--line);z-index:2}
+#form textarea{min-height:76px}

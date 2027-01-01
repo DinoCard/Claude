@@ -127,18 +127,18 @@ function moveInQueue(b, to) {
 }
 
 const coverUrl = (id, size = 'M') => `https://covers.openlibrary.org/b/id/${id}-${size}.jpg`;
-let pickedCover = null;
+let pickedCover = null, pickedCoverUrl = null;
 
 const note = t => $('#results').replaceChildren(el('p', { class: 'meta' }, t));
 function searchBooks() {
   const q = [form.elements.title.value, form.elements.author.value].join(' ').trim();
   if (!q) return note('Digite um título primeiro.');
-  runSearch('q=' + encodeURIComponent(q));
+  runSearch('text', q);
 }
 function searchIsbn() {
   const isbn = $('#isbn').value.replace(/[^0-9Xx]/g, '');
   if (isbn.length !== 10 && isbn.length !== 13) return note('ISBN inválido: use 10 ou 13 dígitos.');
-  runSearch('isbn=' + isbn, true);
+  runSearch('isbn', isbn, true);
 }
 
 let stream = null, scanTimer = null;
@@ -162,24 +162,50 @@ async function startScan() {
   }, 300);
 }
 
-async function runSearch(qs, autoPick = false) {
+// Busca em duas fontes: Open Library primeiro, Google Livros como reserva (cobre melhor edições brasileiras).
+async function searchOpenLibrary(qs) {
+  const r = await fetch('https://openlibrary.org/search.json?limit=6&fields=title,author_name,cover_i,number_of_pages_median&' + qs);
+  if (!r.ok) throw new Error(r.status);
+  return ((await r.json()).docs || []).map(d => ({
+    title: d.title, authors: d.author_name || [], pages: d.number_of_pages_median || 0,
+    coverId: d.cover_i || null, thumb: d.cover_i ? coverUrl(d.cover_i, 'S') : null
+  }));
+}
+const safeImg = u => { u = String(u || '').replace(/^http:/, 'https:'); return /^https:\/\/books\.google\.[a-z.]+\//.test(u) ? u : null; };
+async function searchGoogleBooks(q) {
+  const r = await fetch('https://www.googleapis.com/books/v1/volumes?maxResults=6&printType=books&q=' + encodeURIComponent(q));
+  if (!r.ok) throw new Error(r.status);
+  return ((await r.json()).items || []).map(it => it.volumeInfo || {}).filter(v => v.title).map(v => {
+    const img = safeImg(v.imageLinks && (v.imageLinks.thumbnail || v.imageLinks.smallThumbnail));
+    return { title: v.subtitle && v.title.length < 40 ? `${v.title}: ${v.subtitle}` : v.title, authors: v.authors || [], pages: v.pageCount || 0, coverUrl: img, thumb: img };
+  });
+}
+async function lookup(kind, value) {
+  let docs = [], failed = 0;
+  try { docs = await searchOpenLibrary(kind === 'isbn' ? 'isbn=' + value : 'q=' + encodeURIComponent(value)); } catch (e) { failed++; }
+  if (!docs.length) {
+    try { docs = await searchGoogleBooks(kind === 'isbn' ? 'isbn:' + value : value); } catch (e) { failed++; }
+  }
+  if (!docs.length && failed === 2) throw new Error('offline');
+  return docs;
+}
+
+async function runSearch(kind, value, autoPick = false) {
   const box = $('#results');
   box.replaceChildren(el('p', { class: 'meta' }, 'Buscando…'));
   try {
-    const r = await fetch('https://openlibrary.org/search.json?limit=6&fields=title,author_name,cover_i,number_of_pages_median&' + qs);
-    if (!r.ok) throw new Error(r.status);
-    const docs = (await r.json()).docs || [];
-    if (!docs.length) { box.replaceChildren(el('p', { class: 'meta' }, 'Nada encontrado.')); return; }
+    const docs = await lookup(kind, value);
+    if (!docs.length) { box.replaceChildren(el('p', { class: 'meta' }, 'Nada encontrado nas bases consultadas. Preencha os dados manualmente.')); return; }
     const btns = docs.map(d => el('button', {
       type: 'button', class: 'result', onclick: () => {
         form.elements.title.value = d.title || form.elements.title.value;
-        form.elements.author.value = (d.author_name || [])[0] || form.elements.author.value;
-        if (d.number_of_pages_median) form.elements.totalPages.value = d.number_of_pages_median;
-        pickedCover = d.cover_i || null;
-        box.replaceChildren(el('p', { class: 'meta' }, pickedCover ? '✓ Dados e capa selecionados.' : '✓ Dados selecionados (sem capa disponível).'));
+        form.elements.author.value = d.authors[0] || form.elements.author.value;
+        if (d.pages) form.elements.totalPages.value = d.pages;
+        pickedCover = d.coverId || null; pickedCoverUrl = d.coverUrl || null;
+        box.replaceChildren(el('p', { class: 'meta' }, (pickedCover || pickedCoverUrl) ? '✓ Dados e capa selecionados.' : '✓ Dados selecionados (sem capa disponível).'));
       }
-    }, d.cover_i ? el('img', { src: coverUrl(d.cover_i, 'S'), alt: '', loading: 'lazy' }) : el('span', { class: 'nocover' }, '📕'),
-      el('span', {}, el('b', {}, d.title), el('br'), (d.author_name || []).slice(0, 2).join(', ') + (d.number_of_pages_median ? ` · ${d.number_of_pages_median} págs` : ''))));
+    }, d.thumb ? el('img', { src: d.thumb, alt: '', loading: 'lazy' }) : el('span', { class: 'nocover' }, '📕'),
+      el('span', {}, el('b', {}, d.title), el('br'), d.authors.slice(0, 2).join(', ') + (d.pages ? ` · ${d.pages} págs` : ''))));
     box.replaceChildren(...btns);
     if (autoPick && btns.length === 1) btns[0].click();
   } catch (e) {
@@ -325,7 +351,8 @@ const TABS = [['reading', 'Lendo'], ['want', 'Fila'], ['done', 'Lidos'], ['stats
 const TITLES = { reading: 'Lendo agora', want: 'Próximas leituras', done: 'Lidos', stats: 'Seu progresso' };
 const PALETTES = [['#1d6f5b', '#34b08c'], ['#b4532a', '#e58a4b'], ['#3b4a8f', '#6c7fd6'], ['#8a3b6b', '#d06aa6'], ['#2f6b8f', '#56b0d8'], ['#6b5b2f', '#c2a552']];
 function cover(b, size = 'md') {
-  if (b.coverId && !HOSTED) return el('img', { class: `cover ${size}`, src: coverUrl(b.coverId), alt: 'Capa de ' + b.title, loading: 'lazy' });
+  const src = b.coverUrl ? safeImg(b.coverUrl) : b.coverId ? coverUrl(b.coverId) : null;
+  if (src && !HOSTED) return el('img', { class: `cover ${size}`, src, alt: 'Capa de ' + b.title, loading: 'lazy' });
   const h = [...b.title].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % PALETTES.length;
   const d = el('div', { class: `cover ${size}`, ariaHidden: 'true' }, el('span', {}, ((b.title.match(/\p{L}/u) || ['?'])[0]).toUpperCase()));
   d.style.background = `linear-gradient(145deg,${PALETTES[h][0]},${PALETTES[h][1]})`;
@@ -499,6 +526,7 @@ function openDialog(id) {
   editingId = id || null;
   const b = id ? state.books.find(x => x.id === id) : { title: '', author: '', totalPages: '', status: tab === 'stats' ? 'want' : tab, rating: '', notes: '' };
   pickedCover = id ? (b.coverId || null) : null;
+  pickedCoverUrl = id ? (b.coverUrl || null) : null;
   $('#results').replaceChildren();
   $('#dlg-title').textContent = id ? 'Editar livro' : 'Novo livro';
   $('#btn-delete').style.display = id ? '' : 'none';
@@ -524,7 +552,7 @@ form.addEventListener('submit', () => {
   let b = editingId && state.books.find(x => x.id === editingId);
   if (!b) { b = { id: uid(), currentPage: 0, addedAt: today() }; state.books.push(b); }
   const wasWant = b.status === 'want';
-  Object.assign(b, data, { coverId: pickedCover });
+  Object.assign(b, data, { coverId: pickedCover, coverUrl: pickedCoverUrl });
   if (b.status === 'want' && !wasWant) b.order = 1e9;
   if (b.status === 'reading' && !b.startedAt) b.startedAt = today();
   if (b.status === 'done') finish(b);

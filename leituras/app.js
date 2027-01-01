@@ -631,8 +631,7 @@ function card(b) {
       ? el('div', { class: 'timer on' }, el('span', { class: 'clock' }, '⏱ ' + fmtClock(Date.now() - tm.t)), el('button', { type: 'button', onclick: () => timerStop(b) }, 'Parar e salvar tempo'))
       : el('div', { class: 'timer' }, el('button', { type: 'button', disabled: !!tm, title: tm ? 'Há outro cronômetro em andamento' : '', onclick: () => timerStart(b) }, '⏱ Ler agora (cronômetro)')));
     const inp = el('input', { type: 'number', min: 0, value: b.currentPage, inputMode: 'numeric', ariaLabel: 'Página atual' });
-    const bump = n => el('button', { class: 'chip', type: 'button', onclick: () => { inp.value = (Number(inp.value) || 0) + n; } }, '+' + n);
-    c.append(el('div', { class: 'controls' }, inp, bump(10), bump(25),
+    c.append(el('div', { class: 'controls' }, inp,
       el('span', { class: 'spacer' }),
       el('button', { class: 'primary', onclick: () => setProgress(b, Number(inp.value)) }, 'Salvar'),
       el('button', { class: 'finish', onclick: () => { finish(b); save(); render(); } }, 'Terminei ✓')));
@@ -836,7 +835,7 @@ function daysCard() {
     rows.length > shown.length ? el('p', { class: 'meta', style: 'margin:8px 0 0' }, `Mostrando os ${shown.length} mais recentes de ${rows.length}.`) : null);
 }
 
-const APP_VERSION = 'v22';
+const APP_VERSION = 'v23';
 function searchCard() {
   const inp = el('input', { type: 'text', value: gbKey(), placeholder: 'Cole aqui (opcional)', autocomplete: 'off', spellcheck: false, ariaLabel: 'Chave da API do Google Livros' });
   inp.addEventListener('change', () => { try { const v = inp.value.trim(); if (v) localStorage.setItem('leituras.gbkey', v); else localStorage.removeItem('leituras.gbkey'); } catch (e) { /* ok */ } });

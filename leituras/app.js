@@ -293,7 +293,7 @@ async function runSearch(kind, value, autoPick = false) {
     let onlyBr = nBr > 0;
     const paint = () => {
       const list = onlyBr ? docs.filter(isBr) : docs;
-      const toggle = nBr && nBr < docs.length ? el('button', { type: 'button', class: 'chip', onclick: () => { onlyBr = !onlyBr; paint(); } }, onlyBr ? `🇧🇷 Só edições do Brasil (${nBr}) — tocar para ver todas (${docs.length})` : `Mostrando todas (${docs.length}) — tocar para só Brasil (${nBr})`) : null;
+      const toggle = nBr && nBr < docs.length ? el('button', { type: 'button', class: 'brtoggle', onclick: () => { onlyBr = !onlyBr; paint(); } }, onlyBr ? `🇧🇷 Só edições do Brasil (${nBr}) — tocar para ver todas (${docs.length})` : `Mostrando todas (${docs.length}) — tocar para só Brasil (${nBr})`) : null;
       const btns = list.map(mkBtn);
       box.replaceChildren(...(list.length > 1 ? [el('p', { class: 'meta' }, `${list.length} resultados — toque no certo`)] : []), toggle, ...btns, srcNote());
       box.scrollTop = 0;
@@ -541,6 +541,12 @@ function renderView() {
       list = list.filter(b => (segOf(b) || '__none') === queueFilter);
       v.append(el('p', { class: 'meta fnote' }, `${list.length} ${list.length === 1 ? 'livro' : 'livros'} em “${queueFilter === '__none' ? 'Sem segmento' : queueFilter}”. Para reordenar a fila, toque em “Todos”.`));
     }
+    if (list.length > 1) v.append(el('button', { type: 'button', class: 'dice', onclick: async () => {
+      const pick = list[Math.floor(Math.random() * list.length)];
+      if (await ask(`Sorteei: “${pick.title}”${pick.author ? ' — ' + pick.author : ''}. Quer começar a ler agora?`)) {
+        pick.status = 'reading'; pick.startedAt = today(); normalizeQueue(); save(); tab = 'reading'; render();
+      }
+    } }, '🎲 Sortear uma leitura' + (queueFilter ? ' deste segmento' : '')));
   }
   if (!list.length) {
     const txt = {
@@ -556,6 +562,34 @@ function renderView() {
   if (focusId) { const f = $(`[data-id="${focusId}"]`); if (f) f.focus(); focusId = null; }
 }
 
+// ---- cronômetro e ritmo ----
+const timerGet = () => { try { return JSON.parse(localStorage.getItem('leituras.timer') || 'null'); } catch (e) { return null; } };
+const fmtClock = ms => { const t = Math.floor(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60; return (h ? h + ':' + pad(m) : m) + ':' + pad(s); };
+function timerStart(b) { try { localStorage.setItem('leituras.timer', JSON.stringify({ id: b.id, t: Date.now() })); } catch (e) { /* ok */ } render(); }
+function timerStop(b) {
+  const t = timerGet(); try { localStorage.removeItem('leituras.timer'); } catch (e) { /* ok */ }
+  const min = t ? Math.round((Date.now() - t.t) / 60000) : 0;
+  if (min >= 1) { state.log.push({ id: uid(), bookId: b.id, date: today(), pages: 0, min }); save(); }
+  render();
+}
+setInterval(() => { const t = timerGet(); document.querySelectorAll('.clock').forEach(n => { if (t) n.textContent = '⏱ ' + fmtClock(Date.now() - t.t); }); }, 1000);
+function paceInfo(b) {
+  const logs = state.log.filter(l => l.bookId === b.id);
+  const bits = [];
+  const withPages = logs.filter(l => l.pages > 0);
+  const dates = [...new Set(withPages.map(l => l.date))].sort();
+  if (b.totalPages && dates.length >= 2 && b.currentPage < b.totalPages) {
+    const got = withPages.reduce((s, l) => s + l.pages, 0), days = Math.max(2, daysBetween(dates[0], today()));
+    const pace = got / days;
+    if (pace > 0) {
+      const eta = new Date(); eta.setDate(eta.getDate() + Math.ceil((b.totalPages - b.currentPage) / pace));
+      bits.push(`ritmo de ${Math.round(pace)} págs/dia · termina por volta de ${fmtDate(iso(eta))}`);
+    }
+  }
+  const mins = logs.reduce((s, l) => s + (l.min || 0), 0);
+  if (mins >= 10 && b.currentPage > 0) bits.push(`≈ ${Math.round(b.currentPage / (mins / 60))} págs/hora (${Math.round(mins / 6) / 10} h cronometradas)`);
+  return bits.length ? el('div', { class: 'meta pace' }, bits.join(' · ')) : null;
+}
 function card(b) {
   const edit = el('button', { class: 'icon-btn', ariaLabel: 'Editar ' + b.title, onclick: () => openDialog(b.id) }, icon('edit'));
   const titleBlock = () => el('div', { class: 'info' }, el('h3', {}, b.title), b.author ? el('div', { class: 'author' }, b.author) : null);
@@ -578,6 +612,11 @@ function card(b) {
     c.append(el('div', { class: 'pline' },
       el('span', {}, 'Página ', el('b', {}, String(b.currentPage)), b.totalPages ? ` de ${b.totalPages}` : ''),
       el('span', {}, (b.totalPages ? `${pct(b)}%` : '') + (b.startedAt ? ` · desde ${fmtDate(b.startedAt)}` : ''))));
+    const pi = paceInfo(b); if (pi) c.append(pi);
+    const tm = timerGet(), running = tm && tm.id === b.id;
+    c.append(running
+      ? el('div', { class: 'timer on' }, el('span', { class: 'clock' }, '⏱ ' + fmtClock(Date.now() - tm.t)), el('button', { type: 'button', onclick: () => timerStop(b) }, 'Parar e salvar tempo'))
+      : el('div', { class: 'timer' }, el('button', { type: 'button', disabled: !!tm, title: tm ? 'Há outro cronômetro em andamento' : '', onclick: () => timerStart(b) }, '⏱ Ler agora (cronômetro)')));
     const inp = el('input', { type: 'number', min: 0, value: b.currentPage, inputMode: 'numeric', ariaLabel: 'Página atual' });
     const bump = n => el('button', { class: 'chip', type: 'button', onclick: () => { inp.value = (Number(inp.value) || 0) + n; } }, '+' + n);
     c.append(el('div', { class: 'controls' }, inp, bump(10), bump(25),
@@ -707,7 +746,7 @@ function daysCard() {
     rows.length > shown.length ? el('p', { class: 'meta', style: 'margin:8px 0 0' }, `Mostrando os ${shown.length} mais recentes de ${rows.length}.`) : null);
 }
 
-const APP_VERSION = 'v20';
+const APP_VERSION = 'v21';
 function searchCard() {
   const inp = el('input', { type: 'text', value: gbKey(), placeholder: 'Cole aqui (opcional)', autocomplete: 'off', spellcheck: false, ariaLabel: 'Chave da API do Google Livros' });
   inp.addEventListener('change', () => { try { const v = inp.value.trim(); if (v) localStorage.setItem('leituras.gbkey', v); else localStorage.removeItem('leituras.gbkey'); } catch (e) { /* ok */ } });

@@ -219,3 +219,13 @@ dialog[open]{animation:sheet .32s cubic-bezier(.2,.8,.2,1)}
 .fchip.on{background:var(--primary);border-color:var(--primary);color:#fff}
 .fchip.on small{color:rgba(255,255,255,.8)}
 .fnote{margin:0 2px 10px}
+
+.brtoggle{display:block;width:100%;text-align:left;margin:0 0 8px;padding:9px 12px;border-radius:12px;font-size:.82rem;background:var(--surface-2);color:var(--primary);font-weight:600}
+.dice{display:block;width:100%;margin:0 0 12px;padding:11px;border-radius:14px;background:var(--primary-soft);color:var(--primary);font-weight:700}
+.pace{margin:6px 0 0;font-size:.8rem}
+.timer{display:flex;align-items:center;gap:10px;margin:10px 0 2px}
+.timer button{padding:8px 14px;border-radius:99px;background:var(--surface-2);color:var(--ink);font-size:.85rem;font-weight:600}
+.timer button:disabled{opacity:.45}
+.timer.on{padding:8px 12px;border-radius:14px;background:var(--primary-soft);justify-content:space-between}
+.timer.on span{font:700 1.15rem/1 var(--serif);color:var(--primary);font-variant-numeric:tabular-nums}
+.timer.on button{background:var(--primary);color:#fff}

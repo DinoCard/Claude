@@ -211,3 +211,11 @@ dialog[open]{animation:sheet .32s cubic-bezier(.2,.8,.2,1)}
 .chip{display:block;width:100%;text-align:left;margin:0 0 8px;padding:9px 12px;border-radius:12px;font-size:.82rem;background:var(--surface-2);color:var(--primary);font-weight:600}
 #btn-author{width:100%;margin-top:8px;background:var(--primary-soft);color:var(--primary)}
 #btn-search,#btn-author{width:auto;margin:0;flex:none;background:var(--primary-soft);color:var(--primary);white-space:nowrap}
+
+.fbar{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 10px;margin:0 -2px;scrollbar-width:none}
+.fbar::-webkit-scrollbar{display:none}
+.fchip{flex:none;display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:99px;background:var(--surface);border:1px solid var(--line);color:var(--ink);font-size:.85rem;font-weight:600;white-space:nowrap}
+.fchip small{font-size:.72rem;color:var(--muted);font-weight:700}
+.fchip.on{background:var(--primary);border-color:var(--primary);color:#fff}
+.fchip.on small{color:rgba(255,255,255,.8)}
+.fnote{margin:0 2px 10px}

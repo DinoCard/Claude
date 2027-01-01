@@ -507,6 +507,19 @@ function reminderCard() {
 }
 
 let lastTab = null;
+let queueFilter = null; // null = todos; '__none' = sem segmento; senão o nome do segmento
+const segOf = b => (b.genre || '').trim();
+function filterBar(q) {
+  const counts = new Map();
+  q.forEach(b => { const g = segOf(b) || '__none'; counts.set(g, (counts.get(g) || 0) + 1); });
+  if (counts.size < 2 && !queueFilter) return null;
+  const chip = (key, label, n) => el('button', { type: 'button', class: 'fchip' + (queueFilter === key ? ' on' : ''), ariaPressed: String(queueFilter === key),
+    onclick: () => { queueFilter = queueFilter === key ? null : key; renderView(); } }, label, el('small', {}, String(n)));
+  const segs = [...counts].filter(([g]) => g !== '__none').sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt'));
+  const bar = el('div', { class: 'fbar', role: 'group', ariaLabel: 'Filtrar a fila por segmento' },
+    chip(null, 'Todos', q.length), ...segs.map(([g, n]) => chip(g, g, n)), counts.has('__none') ? chip('__none', 'Sem segmento', counts.get('__none')) : null);
+  return bar;
+}
 function renderView() {
   document.querySelectorAll('#tabs button').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
   $('#kicker').textContent = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -517,8 +530,18 @@ function renderView() {
   v.replaceChildren();
   v.classList.toggle('enter', lastTab !== tab); lastTab = tab;
   if (tab === 'stats') { v.append(...renderStats().filter(Boolean)); return; }
-  const list = tab === 'want' ? queue() : state.books.filter(b => b.status === tab)
+  let list = tab === 'want' ? queue() : state.books.filter(b => b.status === tab)
     .sort((a, b) => (b.finishedAt || b.startedAt || b.addedAt || '').localeCompare(a.finishedAt || a.startedAt || a.addedAt || ''));
+  if (tab === 'want' && list.length) {
+    const present = new Set(list.map(b => segOf(b) || '__none'));
+    if (queueFilter && !present.has(queueFilter)) queueFilter = null;
+    const bar = filterBar(list);
+    if (bar) v.append(bar);
+    if (queueFilter) {
+      list = list.filter(b => (segOf(b) || '__none') === queueFilter);
+      v.append(el('p', { class: 'meta fnote' }, `${list.length} ${list.length === 1 ? 'livro' : 'livros'} em “${queueFilter === '__none' ? 'Sem segmento' : queueFilter}”. Para reordenar a fila, toque em “Todos”.`));
+    }
+  }
   if (!list.length) {
     const txt = {
       reading: ['Nenhum livro em andamento', 'Comece um livro da sua fila ou adicione um novo.'],
@@ -544,7 +567,7 @@ function card(b) {
     info.append(el('div', { class: 'tags' }, el('span', { class: 'pill' + (pos === 0 ? ' next' : '') }, pos === 0 ? 'Próxima leitura' : `${pos + 1}º na fila`),
       b.totalPages ? el('span', { class: 'meta' }, `${b.totalPages} págs`) : null));
     info.append(el('button', { class: 'primary start', onclick: () => { b.status = 'reading'; b.startedAt = today(); normalizeQueue(); save(); tab = 'reading'; render(); } }, 'Começar a ler'));
-    c.append(handle(b, c, pos, q.length), el('div', { class: 'pos' + (pos === 0 ? ' next' : '') }, String(pos + 1)), cover(b, 'sm'), info, edit);
+    c.append(...(queueFilter ? [] : [handle(b, c, pos, q.length)]), el('div', { class: 'pos' + (pos === 0 ? ' next' : '') }, String(pos + 1)), cover(b, 'sm'), info, edit);
     return c;
   }
 
@@ -684,7 +707,7 @@ function daysCard() {
     rows.length > shown.length ? el('p', { class: 'meta', style: 'margin:8px 0 0' }, `Mostrando os ${shown.length} mais recentes de ${rows.length}.`) : null);
 }
 
-const APP_VERSION = 'v19';
+const APP_VERSION = 'v20';
 function searchCard() {
   const inp = el('input', { type: 'text', value: gbKey(), placeholder: 'Cole aqui (opcional)', autocomplete: 'off', spellcheck: false, ariaLabel: 'Chave da API do Google Livros' });
   inp.addEventListener('change', () => { try { const v = inp.value.trim(); if (v) localStorage.setItem('leituras.gbkey', v); else localStorage.removeItem('leituras.gbkey'); } catch (e) { /* ok */ } });

@@ -1,0 +1,194 @@
+'use strict';
+const KEY = 'leituras.v1';
+const $ = (s, r = document) => r.querySelector(s);
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const today = () => iso(new Date());
+const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+
+let state = load();
+let tab = 'reading';
+let editingId = null;
+
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY));
+    if (s && Array.isArray(s.books)) return { books: s.books, log: s.log || [], goal: s.goal || 12 };
+  } catch (e) { /* ignora */ }
+  return { books: [], log: [], goal: 12 };
+}
+const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+
+function el(tag, props = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') n.className = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else n[k] = v;
+  }
+  for (const k of kids.flat()) if (k != null) n.append(k.nodeType ? k : document.createTextNode(k));
+  return n;
+}
+
+const pct = b => (b.totalPages > 0 ? Math.min(100, Math.round((b.currentPage / b.totalPages) * 100)) : 0);
+const stars = n => '★'.repeat(n || 0) + '☆'.repeat(5 - (n || 0));
+const fmtDate = d => (d ? d.split('-').reverse().join('/') : '');
+
+function logPages(bookId, pages) {
+  if (pages > 0) state.log.push({ id: uid(), bookId, date: today(), pages });
+}
+
+function setProgress(b, page) {
+  page = Math.max(0, Math.floor(page) || 0);
+  if (b.totalPages > 0) page = Math.min(page, b.totalPages);
+  logPages(b.id, page - b.currentPage);
+  b.currentPage = page;
+  if (b.totalPages > 0 && page >= b.totalPages) finish(b, false);
+  save(); render();
+}
+
+function finish(b, logRest = true) {
+  if (logRest && b.totalPages > b.currentPage) logPages(b.id, b.totalPages - b.currentPage);
+  if (b.totalPages > 0) b.currentPage = b.totalPages;
+  b.status = 'done';
+  b.finishedAt = b.finishedAt || today();
+  if (!b.startedAt) b.startedAt = b.finishedAt;
+}
+
+function render() {
+  document.querySelectorAll('#tabs button').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+  const v = $('#view');
+  v.replaceChildren();
+  if (tab === 'stats') return v.append(...renderStats());
+  const list = state.books.filter(b => b.status === tab)
+    .sort((a, b) => (b.finishedAt || b.startedAt || b.addedAt || '').localeCompare(a.finishedAt || a.startedAt || a.addedAt || ''));
+  if (!list.length) {
+    const msg = { reading: 'Nenhum livro em andamento.', want: 'Sua lista de desejos está vazia.', done: 'Você ainda não terminou nenhum livro.' }[tab];
+    return v.append(el('p', { class: 'empty' }, msg + ' Toque em “+ Novo livro”.'));
+  }
+  v.append(...list.map(card));
+}
+
+function card(b) {
+  const c = el('div', { class: 'card' });
+  const title = el('div', {}, el('h3', {}, b.title), b.author ? el('div', { class: 'author' }, b.author) : null);
+  c.append(el('div', { class: 'head' }, title, el('button', { onclick: () => openDialog(b.id) }, 'Editar')));
+
+  if (b.status === 'reading') {
+    c.append(el('div', { class: 'bar' }, Object.assign(el('i'), { style: `width:${pct(b)}%` })));
+    c.append(el('div', { class: 'meta' }, `${b.currentPage}${b.totalPages ? ' / ' + b.totalPages : ''} páginas` + (b.totalPages ? ` · ${pct(b)}%` : '') + (b.startedAt ? ` · iniciado em ${fmtDate(b.startedAt)}` : '')));
+    const inp = el('input', { type: 'number', min: 0, value: b.currentPage, inputMode: 'numeric', ariaLabel: 'Página atual' });
+    c.append(el('div', { class: 'progress-row' },
+      el('span', {}, 'Página atual:'), inp,
+      el('button', { class: 'primary', onclick: () => setProgress(b, Number(inp.value)) }, 'Salvar'),
+      el('button', { onclick: () => { finish(b); save(); render(); } }, 'Terminei ✓')));
+  } else if (b.status === 'want') {
+    c.append(el('div', { class: 'meta' }, b.totalPages ? `${b.totalPages} páginas` : ''));
+    c.append(el('div', { class: 'progress-row' }, el('button', { class: 'primary', onclick: () => { b.status = 'reading'; b.startedAt = today(); save(); tab = 'reading'; render(); } }, 'Começar a ler')));
+  } else {
+    c.append(el('div', { class: 'stars' }, stars(b.rating)));
+    c.append(el('div', { class: 'meta' }, `${b.totalPages ? b.totalPages + ' páginas · ' : ''}terminado em ${fmtDate(b.finishedAt)}`));
+  }
+  if (b.notes) c.append(el('div', { class: 'notes' }, b.notes));
+  return c;
+}
+
+function renderStats() {
+  const year = String(new Date().getFullYear());
+  const done = state.books.filter(b => b.status === 'done');
+  const doneYear = done.filter(b => (b.finishedAt || '').startsWith(year));
+  const totalPages = state.log.reduce((s, l) => s + l.pages, 0);
+  const rated = done.filter(b => b.rating > 0);
+  const avg = rated.length ? (rated.reduce((s, b) => s + b.rating, 0) / rated.length).toFixed(1) : '–';
+
+  // últimos 7 dias
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(); d.setDate(d.getDate() - i);
+    const key = iso(d);
+    days.push({ iso: key, label: d.toLocaleDateString('pt-BR', { weekday: 'short' }).slice(0, 3), pages: state.log.filter(l => l.date === key).reduce((s, l) => s + l.pages, 0) });
+  }
+  const max = Math.max(1, ...days.map(d => d.pages));
+
+  // sequência de dias
+  const set = new Set(state.log.map(l => l.date));
+  let streak = 0; const d = new Date();
+  if (!set.has(iso(d))) d.setDate(d.getDate() - 1);
+  while (set.has(iso(d))) { streak++; d.setDate(d.getDate() - 1); }
+
+  const goalInp = el('input', { type: 'number', min: 1, value: state.goal, ariaLabel: 'Meta anual' });
+  goalInp.style.width = '80px';
+  goalInp.addEventListener('change', () => { state.goal = Math.max(1, Number(goalInp.value) || 1); save(); render(); });
+  const goalPct = Math.min(100, Math.round((doneYear.length / state.goal) * 100));
+
+  return [
+    el('div', { class: 'card' },
+      el('h3', {}, `Meta ${year}`),
+      el('div', { class: 'bar' }, Object.assign(el('i'), { style: `width:${goalPct}%` })),
+      el('div', { class: 'progress-row' }, el('span', {}, `${doneYear.length} de`), goalInp, el('span', {}, 'livros'))),
+    el('div', { class: 'grid' },
+      stat(done.length, 'livros lidos'), stat(totalPages, 'páginas registradas'),
+      stat(streak, 'dias seguidos'), stat(avg, 'nota média')),
+    el('div', { class: 'card' }, el('h3', {}, 'Páginas nos últimos 7 dias'),
+      el('div', { class: 'chart' }, days.map(x => el('div', {}, x.pages ? String(x.pages) : '', Object.assign(el('i'), { style: `height:${(x.pages / max) * 70}%` }), x.label)))),
+    el('div', { class: 'card' }, el('h3', {}, 'Backup'),
+      el('p', { class: 'meta' }, 'Seus dados ficam só neste navegador. Exporte de vez em quando.'),
+      el('div', { class: 'progress-row' },
+        el('button', { onclick: exportData }, 'Exportar JSON'),
+        el('button', { onclick: () => $('#file').click() }, 'Importar JSON'),
+        el('input', { id: 'file', type: 'file', accept: 'application/json', hidden: true, onchange: importData })))
+  ];
+}
+const stat = (n, label) => el('div', { class: 'stat' }, el('b', {}, String(n)), label);
+
+function exportData() {
+  const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' })), download: `leituras-${today()}.json` });
+  a.click(); URL.revokeObjectURL(a.href);
+}
+function importData(e) {
+  const f = e.target.files[0]; if (!f) return;
+  f.text().then(t => {
+    const s = JSON.parse(t);
+    if (!Array.isArray(s.books)) throw new Error();
+    if (!confirm('Substituir todos os dados atuais pelos do arquivo?')) return;
+    state = { books: s.books, log: s.log || [], goal: s.goal || 12 };
+    save(); render();
+  }).catch(() => alert('Arquivo inválido.'));
+}
+
+// ---- diálogo ----
+const dlg = $('#dlg'), form = $('#form');
+function openDialog(id) {
+  editingId = id || null;
+  const b = id ? state.books.find(x => x.id === id) : { title: '', author: '', totalPages: '', status: tab === 'stats' ? 'want' : tab, rating: '', notes: '' };
+  $('#dlg-title').textContent = id ? 'Editar livro' : 'Novo livro';
+  $('#btn-delete').style.display = id ? '' : 'none';
+  for (const k of ['title', 'author', 'totalPages', 'status', 'rating', 'notes']) form.elements[k].value = b[k] ?? '';
+  dlg.showModal();
+}
+form.addEventListener('submit', () => {
+  const f = Object.fromEntries(new FormData(form));
+  const data = {
+    title: f.title.trim(), author: f.author.trim(), totalPages: Math.max(0, Number(f.totalPages) || 0),
+    status: f.status, rating: Math.min(5, Math.max(0, Number(f.rating) || 0)), notes: f.notes.trim()
+  };
+  if (!data.title) return;
+  let b = editingId && state.books.find(x => x.id === editingId);
+  if (!b) { b = { id: uid(), currentPage: 0, addedAt: today() }; state.books.push(b); }
+  Object.assign(b, data);
+  if (b.status === 'reading' && !b.startedAt) b.startedAt = today();
+  if (b.status === 'done') finish(b);
+  else { b.finishedAt = null; if (b.totalPages && b.currentPage > b.totalPages) b.currentPage = b.totalPages; }
+  save(); tab = b.status; render();
+});
+$('#btn-cancel').onclick = () => dlg.close();
+$('#btn-delete').onclick = () => {
+  if (!confirm('Excluir este livro e seu histórico?')) return;
+  state.books = state.books.filter(x => x.id !== editingId);
+  state.log = state.log.filter(l => l.bookId !== editingId);
+  save(); dlg.close(); render();
+};
+$('#btn-add').onclick = () => openDialog();
+$('#tabs').addEventListener('click', e => { const t = e.target.dataset.tab; if (t) { tab = t; render(); } });
+
+render();
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js');

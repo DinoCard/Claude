@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2f5d50">
+<title>Minhas Leituras</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>📚 Minhas Leituras</h1>
+  <button id="btn-add" class="primary">+ Novo livro</button>
+</header>
+
+<nav class="tabs" id="tabs">
+  <button data-tab="reading" class="active">Lendo</button>
+  <button data-tab="want">Quero ler</button>
+  <button data-tab="done">Lidos</button>
+  <button data-tab="stats">Estatísticas</button>
+</nav>
+
+<main id="view"></main>
+
+<dialog id="dlg">
+  <form method="dialog" id="form">
+    <h2 id="dlg-title">Novo livro</h2>
+    <label>Título <input name="title" required maxlength="200"></label>
+    <label>Autor <input name="author" maxlength="200"></label>
+    <div class="row">
+      <label>Páginas <input name="totalPages" type="number" min="0" inputmode="numeric"></label>
+      <label>Status
+        <select name="status">
+          <option value="want">Quero ler</option>
+          <option value="reading">Lendo</option>
+          <option value="done">Lido</option>
+        </select>
+      </label>
+    </div>
+    <label>Nota (0–5) <input name="rating" type="number" min="0" max="5" step="1" inputmode="numeric"></label>
+    <label>Anotações <textarea name="notes" rows="4"></textarea></label>
+    <div class="actions">
+      <button type="button" id="btn-delete" class="danger">Excluir</button>
+      <span class="spacer"></span>
+      <button type="button" id="btn-cancel">Cancelar</button>
+      <button type="submit" class="primary">Salvar</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>

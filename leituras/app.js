@@ -163,8 +163,8 @@ async function startScan() {
 }
 
 // Busca em duas fontes: Open Library primeiro, Google Livros como reserva (cobre melhor edições brasileiras).
-async function searchOpenLibrary(qs) {
-  const r = await fetch('https://openlibrary.org/search.json?limit=6&fields=title,author_name,cover_i,number_of_pages_median&' + qs);
+async function searchOpenLibrary(qs, limit = 6) {
+  const r = await fetch(`https://openlibrary.org/search.json?limit=${limit}&fields=title,author_name,cover_i,number_of_pages_median&` + qs);
   if (!r.ok) throw new Error(r.status);
   return ((await r.json()).docs || []).map(d => ({
     title: d.title, authors: d.author_name || [], pages: d.number_of_pages_median || 0,
@@ -172,22 +172,37 @@ async function searchOpenLibrary(qs) {
   }));
 }
 const safeImg = u => { u = String(u || '').replace(/^http:/, 'https:'); return /^https:\/\/books\.google\.[a-z.]+\//.test(u) ? u : null; };
-async function searchGoogleBooks(q) {
-  const r = await fetch('https://www.googleapis.com/books/v1/volumes?maxResults=6&printType=books&q=' + encodeURIComponent(q));
+async function searchGoogleBooks(q, { lang = '', max = 6 } = {}) {
+  const r = await fetch(`https://www.googleapis.com/books/v1/volumes?maxResults=${max}&printType=books${lang ? '&langRestrict=' + lang : ''}&q=` + encodeURIComponent(q));
   if (!r.ok) throw new Error(r.status);
   return ((await r.json()).items || []).map(it => it.volumeInfo || {}).filter(v => v.title).map(v => {
     const img = safeImg(v.imageLinks && (v.imageLinks.thumbnail || v.imageLinks.smallThumbnail));
     return { title: v.subtitle && v.title.length < 40 ? `${v.title}: ${v.subtitle}` : v.title, authors: v.authors || [], pages: v.pageCount || 0, coverUrl: img, thumb: img };
   });
 }
+const norm1 = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 async function lookup(kind, value) {
-  let docs = [], failed = 0;
-  try { docs = await searchOpenLibrary(kind === 'isbn' ? 'isbn=' + value : 'q=' + encodeURIComponent(value)); } catch (e) { failed++; }
-  if (!docs.length) {
-    try { docs = await searchGoogleBooks(kind === 'isbn' ? 'isbn:' + value : value); } catch (e) { failed++; }
+  if (kind === 'isbn') {
+    let docs = [], failed = 0;
+    try { docs = await searchOpenLibrary('isbn=' + value); } catch (e) { failed++; }
+    if (!docs.length) { try { docs = await searchGoogleBooks('isbn:' + value); } catch (e) { failed++; } }
+    if (!docs.length && failed === 2) throw new Error('offline');
+    return docs;
   }
-  if (!docs.length && failed === 2) throw new Error('offline');
-  return docs;
+  // Busca por texto: português primeiro (Google Livros + Open Library em paralelo), depois qualquer idioma.
+  const q = encodeURIComponent(value);
+  const okv = r => (r.status === 'fulfilled' ? r.value : null);
+  let rs = await Promise.allSettled([searchGoogleBooks(value, { lang: 'pt', max: 20 }), searchOpenLibrary(`q=${q}&language=por`, 20)]);
+  let docs = rs.flatMap(r => okv(r) || []);
+  let anyOk = rs.some(r => r.status === 'fulfilled');
+  if (docs.length < 8) {
+    rs = await Promise.allSettled([searchGoogleBooks(value, { max: 20 }), searchOpenLibrary(`q=${q}`, 20)]);
+    docs = docs.concat(rs.flatMap(r => okv(r) || []));
+    anyOk = anyOk || rs.some(r => r.status === 'fulfilled');
+  }
+  if (!anyOk) throw new Error('offline');
+  const seen = new Set();
+  return docs.filter(d => { const k = norm1(d.title) + '|' + norm1(d.authors[0]); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 20);
 }
 
 async function runSearch(kind, value, autoPick = false) {
@@ -206,7 +221,7 @@ async function runSearch(kind, value, autoPick = false) {
       }
     }, d.thumb ? el('img', { src: d.thumb, alt: '', loading: 'lazy' }) : el('span', { class: 'nocover' }, '📕'),
       el('span', {}, el('b', {}, d.title), el('br'), d.authors.slice(0, 2).join(', ') + (d.pages ? ` · ${d.pages} págs` : ''))));
-    box.replaceChildren(...btns);
+    box.replaceChildren(...(btns.length > 1 ? [el('p', { class: 'meta' }, `${btns.length} resultados — toque no certo`)] : []), ...btns);
     if (autoPick && btns.length === 1) btns[0].click();
   } catch (e) {
     box.replaceChildren(el('p', { class: 'meta' }, 'Não foi possível buscar agora (sem conexão?). Você pode preencher manualmente.'));

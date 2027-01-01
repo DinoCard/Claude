@@ -11,7 +11,7 @@ let state = load();
 let tab = 'reading';
 let editingId = null;
 
-const norm = s => ({ books: s.books, log: s.log || [], goal: s.goal || 12, reminder: { ...DEF_REMINDER, ...(s.reminder || {}) } });
+function norm(s) { return { books: s.books, log: s.log || [], goal: s.goal || 12, reminder: { ...DEF_REMINDER, ...(s.reminder || {}) } }; }
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
@@ -189,7 +189,7 @@ async function runSearch(qs, autoPick = false) {
 
 let focusId = null;
 function handle(b, c, pos, n) {
-  const h = el('div', { class: 'handle', tabIndex: 0, role: 'button', title: 'Arraste para reordenar', ariaLabel: `Reordenar: ${b.title}. Use as setas ou arraste.` }, '⠿');
+  const h = el('div', { class: 'handle', tabIndex: 0, role: 'button', title: 'Arraste para reordenar', ariaLabel: `Reordenar: ${b.title}. Use as setas ou arraste.` }, icon('grip', 'fill'));
   h.dataset.id = b.id;
   h.addEventListener('keydown', e => {
     const to = e.key === 'ArrowUp' ? pos - 1 : e.key === 'ArrowDown' ? pos + 1 : null;
@@ -213,7 +213,7 @@ function handle(b, c, pos, n) {
     if (!drag) return;
     const y = drag.y, vh = window.innerHeight;
     const v = y < EDGE ? -MAX * (EDGE - Math.max(y, 0)) / EDGE : y > vh - EDGE ? MAX * (y - (vh - EDGE)) / EDGE : 0;
-    if (v) { window.scrollBy(0, v); update(); }
+    if (v) { window.scrollBy({ top: v, behavior: 'instant' }); update(); }
     drag.raf = requestAnimationFrame(autoScroll);
   };
   h.addEventListener('pointermove', e => { if (drag) { drag.y = e.clientY; update(); } });
@@ -285,7 +285,7 @@ function checkReminder() {
   if (r.lastNotified !== today() && !HOSTED && 'Notification' in window && Notification.permission === 'granted') {
     r.lastNotified = today(); save();
     const opts = { body: text, icon: 'icon.svg', tag: 'leitura-diaria' };
-    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) navigator.serviceWorker.ready.then(reg => reg.showNotification('Minhas Leituras', opts));
+    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) navigator.serviceWorker.ready.then(reg => reg.showNotification('Minhas Leituras', opts)).catch(() => {});
     else new Notification('Minhas Leituras', opts);
   }
 }
@@ -304,66 +304,126 @@ function downloadIcs() {
   saveFile('lembrete-leitura.ics', ics, 'text/calendar');
 }
 
+// ---- ícones e visual ----
+const ICONS = {
+  reading: '<path d="M2 4h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z"/>',
+  want: '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/>',
+  done: '<path d="M22 11.1V12a10 10 0 1 1-5.9-9.1"/><path d="M22 4 12 14l-3-3"/>',
+  stats: '<path d="M12 20V10M18 20V4M6 20v-4"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  flame: '<path d="M12 2c1 4 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-6 1-9z"/>',
+  grip: '<circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/>'
+};
+function icon(name, cls = '') {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'ic ' + cls); s.setAttribute('aria-hidden', 'true');
+  s.innerHTML = ICONS[name];
+  return s;
+}
+const TABS = [['reading', 'Lendo'], ['want', 'Fila'], ['done', 'Lidos'], ['stats', 'Progresso']];
+const TITLES = { reading: 'Lendo agora', want: 'Próximas leituras', done: 'Lidos', stats: 'Seu progresso' };
+const PALETTES = [['#1d6f5b', '#34b08c'], ['#b4532a', '#e58a4b'], ['#3b4a8f', '#6c7fd6'], ['#8a3b6b', '#d06aa6'], ['#2f6b8f', '#56b0d8'], ['#6b5b2f', '#c2a552']];
+function cover(b, size = 'md') {
+  if (b.coverId && !HOSTED) return el('img', { class: `cover ${size}`, src: coverUrl(b.coverId), alt: 'Capa de ' + b.title, loading: 'lazy' });
+  const h = [...b.title].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % PALETTES.length;
+  const d = el('div', { class: `cover ${size}`, ariaHidden: 'true' }, el('span', {}, ((b.title.match(/\p{L}/u) || ['?'])[0]).toUpperCase()));
+  d.style.background = `linear-gradient(145deg,${PALETTES[h][0]},${PALETTES[h][1]})`;
+  return d;
+}
+function streakCount() {
+  const set = new Set(state.log.map(l => l.date));
+  let n = 0; const d = new Date();
+  if (!set.has(iso(d))) d.setDate(d.getDate() - 1);
+  while (set.has(iso(d))) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+function buildNav() {
+  const nav = $('#tabs');
+  TABS.forEach(([id, label]) => {
+    const btn = el('button', { type: 'button' }, icon(id), label);
+    btn.dataset.tab = id;
+    nav.append(btn);
+  });
+  $('#btn-add').append(icon('plus'));
+}
+
 function reminderCard() {
   const r = state.reminder;
-  const on = el('input', { type: 'checkbox', checked: r.enabled, id: 'rem-on' });
+  const on = el('input', { type: 'checkbox', checked: r.enabled, id: 'rem-on', class: 'switch', role: 'switch' });
   const time = el('input', { type: 'time', value: r.time, id: 'rem-time', ariaLabel: 'Horário do lembrete' });
-  time.style.width = '120px';
   on.addEventListener('change', () => { r.enabled = on.checked; save(); render(); });
   time.addEventListener('change', () => { if (time.value) { r.time = time.value; r.lastNotified = null; save(); render(); } });
   const perm = !HOSTED && 'Notification' in window ? Notification.permission : 'unsupported';
-  const kids = [el('h3', {}, 'Lembrete diário'),
-    el('div', { class: 'progress-row' }, on, el('label', { htmlFor: 'rem-on' }, 'Lembrar-me de ler às'), time),
+  const kids = [el('h2', {}, '🔔 Lembrete diário'),
+    el('div', { class: 'toggle' }, el('label', { htmlFor: 'rem-on' }, 'Lembrar-me de ler às'), time, on),
     el('p', { class: 'meta' }, 'Se você não tiver registrado leitura no dia, o app mostra um aviso a partir desse horário quando estiver aberto. ' + (canDownload ? 'Para um lembrete que toca mesmo com o app fechado, adicione ao calendário do celular.' : ''))];
-  const row = el('div', { class: 'progress-row' }, canDownload ? el('button', { onclick: downloadIcs }, '📅 Adicionar ao calendário (.ics)') : null);
+  const row = el('div', { class: 'btn-row' }, canDownload ? el('button', { onclick: downloadIcs }, '📅 Adicionar ao calendário') : null);
   if (!HOSTED && perm === 'default') row.append(el('button', { onclick: () => Notification.requestPermission().then(render) }, '🔔 Ativar notificações'));
   kids.push(row);
-  if (perm === 'granted') kids.push(el('p', { class: 'meta' }, '🔔 Notificações ativadas (só com o app aberto ou em segundo plano).'));
+  if (perm === 'granted') kids.push(el('p', { class: 'meta' }, '✓ Notificações ativadas (só com o app aberto ou em segundo plano).'));
   if (perm === 'denied') kids.push(el('p', { class: 'meta' }, 'Notificações bloqueadas no navegador; o aviso aparece só dentro do app.'));
   return el('div', { class: 'card' }, ...kids);
 }
 
+let lastTab = null;
 function renderView() {
   document.querySelectorAll('#tabs button').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+  $('#kicker').textContent = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('#page-title').textContent = TITLES[tab];
+  const sc = streakCount();
+  $('#streak').replaceChildren(...(sc ? [el('span', { class: 'streak', title: 'Dias seguidos lendo' }, icon('flame', 'fill'), String(sc))] : []));
   const v = $('#view');
   v.replaceChildren();
-  if (tab === 'stats') return v.append(...renderStats());
+  v.classList.toggle('enter', lastTab !== tab); lastTab = tab;
+  if (tab === 'stats') { v.append(...renderStats()); return; }
   const list = tab === 'want' ? queue() : state.books.filter(b => b.status === tab)
     .sort((a, b) => (b.finishedAt || b.startedAt || b.addedAt || '').localeCompare(a.finishedAt || a.startedAt || a.addedAt || ''));
   if (!list.length) {
-    const msg = { reading: 'Nenhum livro em andamento.', want: 'Sua fila de leitura está vazia.', done: 'Você ainda não terminou nenhum livro.' }[tab];
-    return v.append(el('p', { class: 'empty' }, msg + ' Toque em “+ Novo livro”.'));
+    const txt = {
+      reading: ['Nenhum livro em andamento', 'Comece um livro da sua fila ou adicione um novo.'],
+      want: ['Sua fila está vazia', 'Adicione os livros que você quer ler e organize a ordem arrastando.'],
+      done: ['Nada por aqui ainda', 'Os livros que você terminar aparecem aqui, com suas notas.']
+    }[tab];
+    v.append(el('div', { class: 'empty' }, el('div', { class: 'bubble' }, icon(tab)), el('h3', {}, txt[0]), el('p', {}, txt[1]),
+      el('button', { class: 'primary', onclick: () => openDialog() }, 'Adicionar livro')));
+  } else {
+    v.append(...list.map((b, i) => { const c = card(b); c.style.setProperty('--i', i); return c; }));
   }
-  v.append(...list.map(card));
   if (focusId) { const f = $(`[data-id="${focusId}"]`); if (f) f.focus(); focusId = null; }
 }
 
 function card(b) {
-  const c = el('div', { class: 'card' });
-  const title = el('div', {}, el('h3', {}, b.title), b.author ? el('div', { class: 'author' }, b.author) : null);
-  const head = el('div', { class: 'head' }, title, el('button', { onclick: () => openDialog(b.id) }, 'Editar'));
-  if (b.coverId && !HOSTED) head.prepend(el('img', { class: 'cover', src: coverUrl(b.coverId), alt: 'Capa de ' + b.title, loading: 'lazy' }));
-  c.append(head);
+  const edit = el('button', { class: 'icon-btn', ariaLabel: 'Editar ' + b.title, onclick: () => openDialog(b.id) }, icon('edit'));
+  const titleBlock = () => el('div', { class: 'info' }, el('h3', {}, b.title), b.author ? el('div', { class: 'author' }, b.author) : null);
 
-  if (b.status === 'reading') {
-    c.append(el('div', { class: 'bar' }, Object.assign(el('i'), { style: `width:${pct(b)}%` })));
-    c.append(el('div', { class: 'meta' }, `${b.currentPage}${b.totalPages ? ' / ' + b.totalPages : ''} páginas` + (b.totalPages ? ` · ${pct(b)}%` : '') + (b.startedAt ? ` · iniciado em ${fmtDate(b.startedAt)}` : '')));
-    const inp = el('input', { type: 'number', min: 0, value: b.currentPage, inputMode: 'numeric', ariaLabel: 'Página atual' });
-    c.append(el('div', { class: 'progress-row' },
-      el('span', {}, 'Página atual:'), inp,
-      el('button', { class: 'primary', onclick: () => setProgress(b, Number(inp.value)) }, 'Salvar'),
-      el('button', { onclick: () => { finish(b); save(); render(); } }, 'Terminei ✓')));
-  } else if (b.status === 'want') {
+  if (b.status === 'want') {
     const q = queue(), pos = q.indexOf(b);
-    c.classList.add('queued');
-    head.prepend(el('div', { class: 'pos' + (pos === 0 ? ' next' : '') }, String(pos + 1)));
-    c.append(el('div', { class: 'meta' }, (pos === 0 ? 'Próxima leitura' : `${pos + 1}º na fila`) + (b.totalPages ? ` · ${b.totalPages} páginas` : '')));
-    head.prepend(handle(b, c, pos, q.length));
-    c.append(el('div', { class: 'progress-row' },
-      el('button', { class: 'primary', onclick: () => { b.status = 'reading'; b.startedAt = today(); normalizeQueue(); save(); tab = 'reading'; render(); } }, 'Começar a ler')));
+    const c = el('article', { class: 'card queued' });
+    const info = titleBlock();
+    info.append(el('div', { class: 'tags' }, el('span', { class: 'pill' + (pos === 0 ? ' next' : '') }, pos === 0 ? 'Próxima leitura' : `${pos + 1}º na fila`),
+      b.totalPages ? el('span', { class: 'meta' }, `${b.totalPages} págs`) : null));
+    info.append(el('button', { class: 'primary start', onclick: () => { b.status = 'reading'; b.startedAt = today(); normalizeQueue(); save(); tab = 'reading'; render(); } }, 'Começar a ler'));
+    c.append(handle(b, c, pos, q.length), el('div', { class: 'pos' + (pos === 0 ? ' next' : '') }, String(pos + 1)), cover(b, 'sm'), info, edit);
+    return c;
+  }
+
+  const c = el('article', { class: 'card book' });
+  c.append(el('div', { class: 'row', style: 'align-items:flex-start' }, cover(b), titleBlock(), edit));
+  if (b.status === 'reading') {
+    if (b.totalPages) c.append(el('div', { class: 'pbar' }, Object.assign(el('i'), { style: `width:${pct(b)}%` })));
+    c.append(el('div', { class: 'pline' },
+      el('span', {}, 'Página ', el('b', {}, String(b.currentPage)), b.totalPages ? ` de ${b.totalPages}` : ''),
+      el('span', {}, (b.totalPages ? `${pct(b)}%` : '') + (b.startedAt ? ` · desde ${fmtDate(b.startedAt)}` : ''))));
+    const inp = el('input', { type: 'number', min: 0, value: b.currentPage, inputMode: 'numeric', ariaLabel: 'Página atual' });
+    const bump = n => el('button', { class: 'chip', type: 'button', onclick: () => { inp.value = (Number(inp.value) || 0) + n; } }, '+' + n);
+    c.append(el('div', { class: 'controls' }, inp, bump(10), bump(25),
+      el('span', { class: 'spacer' }),
+      el('button', { class: 'primary', onclick: () => setProgress(b, Number(inp.value)) }, 'Salvar'),
+      el('button', { class: 'finish', onclick: () => { finish(b); save(); render(); } }, 'Terminei ✓')));
   } else {
-    c.append(el('div', { class: 'stars' }, stars(b.rating)));
-    c.append(el('div', { class: 'meta' }, `${b.totalPages ? b.totalPages + ' páginas · ' : ''}terminado em ${fmtDate(b.finishedAt)}`));
+    c.append(el('div', { class: 'stars', ariaLabel: `Nota ${b.rating || 0} de 5` }, stars(b.rating)));
+    c.append(el('div', { class: 'meta', style: 'margin-top:4px' }, `${b.totalPages ? b.totalPages + ' páginas · ' : ''}terminado em ${fmtDate(b.finishedAt)}`));
   }
   if (b.notes) c.append(el('div', { class: 'notes' }, b.notes));
   return c;
@@ -377,46 +437,46 @@ function renderStats() {
   const rated = done.filter(b => b.rating > 0);
   const avg = rated.length ? (rated.reduce((s, b) => s + b.rating, 0) / rated.length).toFixed(1) : '–';
 
-  // últimos 7 dias
   const days = [];
   for (let i = 6; i >= 0; i--) {
     const d = new Date(); d.setDate(d.getDate() - i);
     const key = iso(d);
-    days.push({ iso: key, label: d.toLocaleDateString('pt-BR', { weekday: 'short' }).slice(0, 3), pages: state.log.filter(l => l.date === key).reduce((s, l) => s + l.pages, 0) });
+    days.push({ label: d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '').slice(0, 3), today: i === 0, pages: state.log.filter(l => l.date === key).reduce((s, l) => s + l.pages, 0) });
   }
   const max = Math.max(1, ...days.map(d => d.pages));
 
-  // sequência de dias
-  const set = new Set(state.log.map(l => l.date));
-  let streak = 0; const d = new Date();
-  if (!set.has(iso(d))) d.setDate(d.getDate() - 1);
-  while (set.has(iso(d))) { streak++; d.setDate(d.getDate() - 1); }
-
-  const goalInp = el('input', { type: 'number', min: 1, value: state.goal, ariaLabel: 'Meta anual' });
-  goalInp.style.width = '80px';
+  const goalInp = el('input', { type: 'number', min: 1, value: state.goal, ariaLabel: 'Meta anual de livros' });
   goalInp.addEventListener('change', () => { state.goal = Math.max(1, Number(goalInp.value) || 1); save(); render(); });
-  const goalPct = Math.min(100, Math.round((doneYear.length / state.goal) * 100));
+  const frac = Math.min(1, doneYear.length / state.goal), C = 2 * Math.PI * 45;
+  const ring = el('div', { class: 'ring' });
+  ring.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--primary-2)"/><stop offset="1" stop-color="var(--primary)"/></linearGradient></defs><circle class="bg" cx="50" cy="50" r="45"/><circle class="fg" cx="50" cy="50" r="45" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - frac)).toFixed(1)}"/></svg>`;
+  ring.append(el('div', { class: 'label' }, el('b', {}, String(doneYear.length)), el('small', {}, `de ${state.goal}`)));
 
   return [
-    el('div', { class: 'card' },
-      el('h3', {}, `Meta ${year}`),
-      el('div', { class: 'bar' }, Object.assign(el('i'), { style: `width:${goalPct}%` })),
-      el('div', { class: 'progress-row' }, el('span', {}, `${doneYear.length} de`), goalInp, el('span', {}, 'livros'))),
+    el('div', { class: 'card' }, el('div', { class: 'goal' }, ring,
+      el('div', {}, el('h2', { style: 'margin:0' }, `Meta de ${year}`), el('p', { class: 'meta', style: 'margin:4px 0 0' }, frac >= 1 ? 'Meta batida! 🎉' : `${state.goal - doneYear.length} livro(s) para chegar lá`),
+        el('div', { class: 'edit' }, 'Meta:', goalInp, 'livros')))),
     el('div', { class: 'grid' },
-      stat(done.length, 'livros lidos'), stat(totalPages, 'páginas registradas'),
-      stat(streak, 'dias seguidos'), stat(avg, 'nota média')),
-    el('div', { class: 'card' }, el('h3', {}, 'Páginas nos últimos 7 dias'),
-      el('div', { class: 'chart' }, days.map(x => el('div', {}, x.pages ? String(x.pages) : '', Object.assign(el('i'), { style: `height:${(x.pages / max) * 70}%` }), x.label)))),
+      stat('📚', done.length, 'livros lidos', 0), stat('📄', totalPages, 'páginas registradas', 1),
+      stat('🔥', streakCount(), 'dias seguidos', 2), stat('⭐', avg, 'nota média', 3)),
+    el('div', { class: 'card' }, el('h2', {}, 'Últimos 7 dias'),
+      el('div', { class: 'chart' }, days.map(x => el('div', { class: x.today ? 'today' : '' },
+        el('span', { class: 'val' }, x.pages ? String(x.pages) : ''),
+        el('div', { class: 'col' }, Object.assign(el('i', { class: x.pages ? '' : 'zero' }), { style: `height:${x.pages ? Math.max(8, (x.pages / max) * 100) : 5}%` })),
+        x.label)))),
     reminderCard(),
-    el('div', { class: 'card' }, el('h3', {}, 'Backup'),
-      el('p', { class: 'meta' }, 'Seus dados ficam só neste navegador. Exporte de vez em quando.'),
-      el('div', { class: 'progress-row' },
+    el('div', { class: 'card' }, el('h2', {}, '💾 Backup'),
+      el('p', { class: 'meta' }, HOSTED ? 'Seus dados ficam salvos na sua conta. Exportar é opcional.' : 'Seus dados ficam só neste aparelho. Exporte de vez em quando.'),
+      el('div', { class: 'btn-row' },
         canDownload ? el('button', { onclick: exportData }, 'Exportar JSON') : null,
         el('button', { onclick: () => $('#file').click() }, 'Importar JSON'),
         el('input', { id: 'file', type: 'file', accept: 'application/json', hidden: true, onchange: importData })))
   ];
 }
-const stat = (n, label) => el('div', { class: 'stat' }, el('b', {}, String(n)), label);
+const stat = (emo, n, label, i = 0) => {
+  const d = el('div', { class: 'stat' }, el('div', { class: 'emo' }, emo), el('b', {}, String(n)), el('span', {}, label));
+  d.style.setProperty('--i', i); return d;
+};
 
 function exportData() {
   saveFile(`leituras-${today()}.json`, JSON.stringify(state, null, 2), 'application/json');
@@ -443,7 +503,16 @@ function openDialog(id) {
   $('#dlg-title').textContent = id ? 'Editar livro' : 'Novo livro';
   $('#btn-delete').style.display = id ? '' : 'none';
   for (const k of ['title', 'author', 'totalPages', 'status', 'rating', 'notes']) form.elements[k].value = b[k] ?? '';
+  paintStars(Number(b.rating) || 0);
   dlg.showModal();
+}
+function paintStars(n) {
+  form.elements.rating.value = n || '';
+  const box = $('#starpick');
+  box.replaceChildren(...[1, 2, 3, 4, 5].map(i => el('button', {
+    type: 'button', class: i <= n ? 'on' : '', ariaLabel: `${i} estrela${i > 1 ? 's' : ''}`,
+    onclick: () => paintStars(i === n ? 0 : i)
+  }, '★')));
 }
 form.addEventListener('submit', () => {
   const f = Object.fromEntries(new FormData(form));
@@ -475,11 +544,16 @@ $('#btn-delete').onclick = async () => {
   normalizeQueue(); save(); dlg.close(); render();
 };
 $('#btn-add').onclick = () => openDialog();
-$('#tabs').addEventListener('click', e => { const t = e.target.dataset.tab; if (t) { tab = t; render(); } });
+$('#tabs').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-tab]');
+  if (btn) { tab = btn.dataset.tab; window.scrollTo({ top: 0 }); render(); }
+});
 
+buildNav();
 if (HOSTED) document.querySelectorAll('[data-net]').forEach(n => { n.hidden = true; });
 normalizeQueue();
 render();
+if (/[?&]novo\b/.test(location.search)) openDialog();
 if (HOSTED) {
   initRemote();
   if (window.claude && claude.use) claude.use('downloads').then(d => { canDownload = !!d; if (tab === 'stats') render(); }, () => {});

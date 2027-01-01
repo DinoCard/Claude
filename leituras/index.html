@@ -2,35 +2,37 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#2f5d50">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f4ee" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d1311" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Leituras">
 <title>Minhas Leituras</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="top">
-  <h1>📚 Minhas Leituras</h1>
-  <button id="btn-add" class="primary">+ Novo livro</button>
+  <div>
+    <p class="kicker" id="kicker"></p>
+    <h1 id="page-title">Minhas Leituras</h1>
+  </div>
+  <div id="streak"></div>
 </header>
 
 <div id="banner"></div>
-
-<nav class="tabs" id="tabs">
-  <button data-tab="reading" class="active">Lendo</button>
-  <button data-tab="want">Fila</button>
-  <button data-tab="done">Lidos</button>
-  <button data-tab="stats">Estatísticas</button>
-</nav>
-
 <main id="view"></main>
+<p id="sync"></p>
+
+<div class="fabwrap"><button id="btn-add" class="fab primary" aria-label="Novo livro"></button></div>
+<nav class="nav" id="tabs" aria-label="Seções"></nav>
 
 <dialog id="dlg">
   <form method="dialog" id="form">
     <h2 id="dlg-title">Novo livro</h2>
-    <label>Título <input id="f-title" name="title" required maxlength="200"></label>
-    <label>Autor <input id="f-author" name="author" maxlength="200"></label>
     <label data-net>ISBN
       <span class="isbn-row">
         <input id="isbn" inputmode="numeric" placeholder="978…" maxlength="17">
@@ -42,9 +44,11 @@
       <video id="video" playsinline muted></video>
       <button type="button" id="btn-stopscan">Fechar câmera</button>
     </div>
-    <button type="button" id="btn-search" data-net>🔍 Buscar capa e dados (Open Library)</button>
+    <button type="button" id="btn-search" data-net>🔍 Buscar capa e dados pelo título</button>
     <div id="results" data-net></div>
-    <div class="row">
+    <label>Título <input id="f-title" name="title" required maxlength="200" autocomplete="off"></label>
+    <label>Autor <input id="f-author" name="author" maxlength="200" autocomplete="off"></label>
+    <div class="two">
       <label>Páginas <input id="f-totalPages" name="totalPages" type="number" min="0" inputmode="numeric"></label>
       <label>Status
         <select id="f-status" name="status">
@@ -54,8 +58,11 @@
         </select>
       </label>
     </div>
-    <label>Nota (0–5) <input id="f-rating" name="rating" type="number" min="0" max="5" step="1" inputmode="numeric"></label>
-    <label>Anotações <textarea id="f-notes" name="notes" rows="4"></textarea></label>
+    <label>Nota
+      <div class="starpick" id="starpick"></div>
+      <input id="f-rating" name="rating" type="hidden">
+    </label>
+    <label>Anotações <textarea id="f-notes" name="notes" rows="3"></textarea></label>
     <div class="actions">
       <button type="button" id="btn-delete" class="danger">Excluir</button>
       <span class="spacer"></span>
@@ -72,8 +79,6 @@
     <button type="button" id="ask-yes" class="primary">OK</button>
   </div>
 </dialog>
-
-<p id="sync" class="meta" style="text-align:center;margin-top:24px"></p>
 
 <script src="app.js"></script>
 </body>

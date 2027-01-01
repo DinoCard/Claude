@@ -120,14 +120,23 @@ function handle(b, c, pos, n) {
     if (e.button > 0) return;
     const cards = [...document.querySelectorAll('#view .card.queued')];
     const rects = cards.map(x => x.getBoundingClientRect());
-    drag = { y0: e.clientY, cards, centers: rects.map(r => r.top + r.height / 2), h: rects[pos].height + 12, target: pos };
+    drag = { y0: e.clientY + window.scrollY, y: e.clientY, cards, centers: rects.map(r => r.top + window.scrollY + r.height / 2), h: rects[pos].height + 12, target: pos, raf: 0 };
     h.setPointerCapture(e.pointerId);
+    drag.raf = requestAnimationFrame(autoScroll);
     c.classList.add('dragging');
     e.preventDefault();
   });
-  h.addEventListener('pointermove', e => {
+  const EDGE = 80, MAX = 20;
+  const autoScroll = () => {
     if (!drag) return;
-    const dy = e.clientY - drag.y0;
+    const y = drag.y, vh = window.innerHeight;
+    const v = y < EDGE ? -MAX * (EDGE - Math.max(y, 0)) / EDGE : y > vh - EDGE ? MAX * (y - (vh - EDGE)) / EDGE : 0;
+    if (v) { window.scrollBy(0, v); update(); }
+    drag.raf = requestAnimationFrame(autoScroll);
+  };
+  h.addEventListener('pointermove', e => { if (drag) { drag.y = e.clientY; update(); } });
+  const update = () => {
+    const dy = drag.y + window.scrollY - drag.y0;
     c.style.transform = `translateY(${dy}px)`;
     const mid = drag.centers[pos] + dy;
     drag.target = drag.centers.filter((cy, j) => j !== pos && cy < mid).length;
@@ -137,10 +146,10 @@ function handle(b, c, pos, n) {
       const up = pos > drag.target && j < pos && j >= drag.target;
       x.style.transform = down ? `translateY(${-drag.h}px)` : up ? `translateY(${drag.h}px)` : '';
     });
-  });
+  };
   const end = commit => {
     if (!drag) return;
-    const { target, cards } = drag; drag = null;
+    const { target, cards, raf } = drag; cancelAnimationFrame(raf); drag = null;
     c.classList.remove('dragging');
     if (commit && target !== pos) { focusId = b.id; moveInQueue(b, target); }
     else cards.forEach(x => { x.style.transform = ''; });

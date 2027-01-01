@@ -243,3 +243,6 @@ dialog[open]{animation:sheet .32s cubic-bezier(.2,.8,.2,1)}
 .medal small{font-size:.68rem;color:var(--muted);font-variant-numeric:tabular-nums}
 .medal.on .mi{filter:none;opacity:1;background:linear-gradient(145deg,#ffe29a,#f0a04b);box-shadow:0 4px 14px rgba(240,160,75,.35)}
 .medal.on small{color:var(--primary);font-weight:700}
+
+.card.rec{background:linear-gradient(160deg,var(--primary-soft),var(--surface) 70%);margin-bottom:12px}
+.rectop{display:flex;justify-content:space-between;align-items:center}

@@ -507,6 +507,63 @@ function reminderCard() {
 }
 
 let lastTab = null;
+// ---- recomendação: o que ler a seguir, a partir do seu histórico ----
+let recIdx = 0;
+const avgOf = a => a.reduce((s, x) => s + x, 0) / a.length;
+function rankQueue(list) {
+  const done = state.books.filter(b => b.status === 'done');
+  const bySeg = new Map(), byAuthor = new Map();
+  done.forEach(b => {
+    const g = (b.genre || '').trim(), a = norm1(b.author);
+    if (g) (bySeg.get(g) || bySeg.set(g, []).get(g)).push(b);
+    if (a) (byAuthor.get(a) || byAuthor.set(a, []).get(a)).push(b);
+  });
+  const liked = done.filter(b => b.rating >= 4 && b.totalPages > 0).map(b => b.totalPages).sort((x, y) => x - y);
+  const medPages = liked.length ? liked[Math.floor(liked.length / 2)] : 0;
+  const last = done.slice().sort((a, b) => (b.finishedAt || '').localeCompare(a.finishedAt || ''))[0];
+  const rate = arr => { const r = arr.filter(b => b.rating > 0).map(b => b.rating); return r.length ? avgOf(r) : 3.5; };
+  const q = queue();
+  return list.map(b => {
+    let score = 0; const why = [];
+    const g = (b.genre || '').trim(), seg = g && bySeg.get(g);
+    if (seg) {
+      const av = rate(seg), sc = (av - 3) * 2 + Math.min(seg.length, 5) * 0.2;
+      score += sc;
+      if (sc > 0.8) why.push(`você costuma gostar de ${g} (${seg.length} ${seg.length === 1 ? 'livro lido' : 'livros lidos'}${seg.some(x => x.rating) ? ', nota média ' + av.toFixed(1).replace('.', ',') : ''})`);
+    } else if (g && done.length >= 3) { score += 0.4; why.push(`é um segmento novo para você (${g})`); }
+    const au = byAuthor.get(norm1(b.author));
+    if (au) {
+      const av = rate(au); const sc = av >= 4 ? 1.5 : av >= 3 ? 0.6 : -0.5;
+      score += sc;
+      if (sc > 1) why.push(`você já leu ${b.author} e curtiu`);
+    }
+    if (medPages && b.totalPages) {
+      const d = Math.abs(Math.log(b.totalPages / medPages));
+      score -= d * 0.8;
+      if (d < 0.25) why.push(`tem o tamanho dos livros que você mais gosta (~${medPages} págs)`);
+    }
+    if (last && g && (last.genre || '').trim() === g) score -= 0.5;
+    else if (last && g && (last.genre || '').trim() && (last.genre || '').trim() !== g) why.push('muda de ares depois do último livro');
+    score += 0.3 * (1 - q.indexOf(b) / Math.max(1, q.length));
+    return { b, score, why: why.slice(0, 2) };
+  }).sort((a, b) => b.score - a.score);
+}
+function recommendCard(list) {
+  if (list.length < 2) return null;
+  const done = state.books.filter(b => b.status === 'done').length;
+  const ranked = rankQueue(list);
+  const i = recIdx % ranked.length, r = ranked[i];
+  const reason = done ? (r.why.length ? 'Porque ' + r.why.join(' e ') + '.' : 'Combina com o seu histórico e a posição na fila.') : 'Ainda sem histórico: comece pelo primeiro da fila. Conforme você terminar e avaliar livros, as sugestões ficam melhores.';
+  return el('div', { class: 'card rec' },
+    el('div', { class: 'rectop' }, el('span', { class: 'pill next' }, '✨ Sugestão para você'), el('small', { class: 'meta' }, `${i + 1} de ${ranked.length}`)),
+    el('div', { class: 'row', style: 'align-items:flex-start;margin-top:10px' }, cover(r.b, 'sm'),
+      el('div', { class: 'info' }, el('h3', {}, r.b.title), r.b.author ? el('div', { class: 'author' }, r.b.author) : null,
+        el('p', { class: 'meta', style: 'margin:6px 0 0' }, reason))),
+    el('div', { class: 'controls', style: 'margin-top:10px' },
+      el('button', { class: 'primary', onclick: () => { r.b.status = 'reading'; r.b.startedAt = today(); normalizeQueue(); save(); tab = 'reading'; render(); } }, 'Começar a ler'),
+      el('span', { class: 'spacer' }),
+      el('button', { class: 'ghostbtn', onclick: () => { recIdx++; renderView(); } }, 'Outra sugestão')));
+}
 let queueFilter = null; // null = todos; '__none' = sem segmento; senão o nome do segmento
 const segOf = b => (b.genre || '').trim();
 function filterBar(q) {
@@ -541,6 +598,7 @@ function renderView() {
       list = list.filter(b => (segOf(b) || '__none') === queueFilter);
       v.append(el('p', { class: 'meta fnote' }, `${list.length} ${list.length === 1 ? 'livro' : 'livros'} em “${queueFilter === '__none' ? 'Sem segmento' : queueFilter}”. Para reordenar a fila, toque em “Todos”.`));
     }
+    const rc = recommendCard(list); if (rc) v.append(rc);
     if (list.length > 1) v.append(el('button', { type: 'button', class: 'dice', onclick: async () => {
       const pick = list[Math.floor(Math.random() * list.length)];
       if (await ask(`Sorteei: “${pick.title}”${pick.author ? ' — ' + pick.author : ''}. Quer começar a ler agora?`)) {
@@ -835,7 +893,7 @@ function daysCard() {
     rows.length > shown.length ? el('p', { class: 'meta', style: 'margin:8px 0 0' }, `Mostrando os ${shown.length} mais recentes de ${rows.length}.`) : null);
 }
 
-const APP_VERSION = 'v23';
+const APP_VERSION = 'v24';
 function searchCard() {
   const inp = el('input', { type: 'text', value: gbKey(), placeholder: 'Cole aqui (opcional)', autocomplete: 'off', spellcheck: false, ariaLabel: 'Chave da API do Google Livros' });
   inp.addEventListener('change', () => { try { const v = inp.value.trim(); if (v) localStorage.setItem('leituras.gbkey', v); else localStorage.removeItem('leituras.gbkey'); } catch (e) { /* ok */ } });

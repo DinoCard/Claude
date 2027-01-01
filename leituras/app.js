@@ -164,11 +164,11 @@ async function startScan() {
 
 // Busca em duas fontes: Open Library primeiro, Google Livros como reserva (cobre melhor edições brasileiras).
 async function searchOpenLibrary(qs, limit = 6) {
-  const r = await fetch(`https://openlibrary.org/search.json?limit=${limit}&fields=title,author_name,cover_i,number_of_pages_median&` + qs);
+  const r = await fetch(`https://openlibrary.org/search.json?limit=${limit}&fields=title,author_name,cover_i,number_of_pages_median,subject&` + qs);
   if (!r.ok) throw new Error(r.status);
   return ((await r.json()).docs || []).map(d => ({
     title: d.title, authors: d.author_name || [], pages: d.number_of_pages_median || 0,
-    coverId: d.cover_i || null, thumb: d.cover_i ? coverUrl(d.cover_i, 'S') : null
+    coverId: d.cover_i || null, thumb: d.cover_i ? coverUrl(d.cover_i, 'S') : null, genre: guessGenre((d.subject || []).slice(0, 12))
   }));
 }
 const safeImg = u => {
@@ -178,6 +178,12 @@ const safeImg = u => {
 };
 const gbKey = () => { try { return localStorage.getItem('leituras.gbkey') || ''; } catch (e) { return ''; } };
 let gbLimited = false; // o Google Livros recusou por limite de consultas
+let srcStatus = {};
+function track(name, p) {
+  p.then(v => { const o = srcStatus[name]; if (!o || o.ok) srcStatus[name] = { ok: true, n: (o ? o.n : 0) + v.length }; },
+    e => { srcStatus[name] = { ok: false, why: e && e.message === 'limit' ? 'limite de consultas' : 'indisponível' }; });
+  return p;
+}
 async function searchGoogleBooks(q, { lang = '', max = 6 } = {}) {
   const key = gbKey();
   const r = await fetch(`https://www.googleapis.com/books/v1/volumes?maxResults=${max}&printType=books${lang ? '&langRestrict=' + lang : ''}${key ? '&key=' + encodeURIComponent(key) : ''}&q=` + encodeURIComponent(q));
@@ -185,7 +191,7 @@ async function searchGoogleBooks(q, { lang = '', max = 6 } = {}) {
   if (!r.ok) throw new Error(r.status);
   return ((await r.json()).items || []).map(it => it.volumeInfo || {}).filter(v => v.title).map(v => {
     const img = safeImg(v.imageLinks && (v.imageLinks.thumbnail || v.imageLinks.smallThumbnail));
-    return { title: v.subtitle && v.title.length < 40 ? `${v.title}: ${v.subtitle}` : v.title, authors: v.authors || [], pages: v.pageCount || 0, coverUrl: img, thumb: img };
+    return { title: v.subtitle && v.title.length < 40 ? `${v.title}: ${v.subtitle}` : v.title, authors: v.authors || [], pages: v.pageCount || 0, coverUrl: img, thumb: img, genre: guessGenre(v.categories) };
   });
 }
 // BrasilAPI: junta CBL, Mercado Editorial, Open Library e Google Livros; só aceita ISBN.
@@ -196,7 +202,7 @@ async function searchBrasilApi(isbn) {
   const v = await r.json();
   if (!v || !v.title) return [];
   const img = safeImg(v.cover_url);
-  return [{ title: v.subtitle && v.title.length < 40 ? `${v.title}: ${v.subtitle}` : v.title, authors: Array.isArray(v.authors) ? v.authors : [], pages: Number(v.page_count) || 0, coverUrl: img, thumb: img }];
+  return [{ title: v.subtitle && v.title.length < 40 ? `${v.title}: ${v.subtitle}` : v.title, authors: Array.isArray(v.authors) ? v.authors : [], pages: Number(v.page_count) || 0, coverUrl: img, thumb: img, genre: guessGenre(v.subjects) }];
 }
 const norm1 = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 // Tira marcas de edição ("edição especial", "capa dura", "box"…) que atrapalham a busca.
@@ -212,16 +218,17 @@ async function textSearch(value) {
   const okv = r => (r.status === 'fulfilled' ? r.value : null);
   let anyOk = false;
   const run = async (fns) => { const rs = await Promise.allSettled(fns); anyOk = anyOk || rs.some(r => r.status === 'fulfilled'); return rs.flatMap(r => okv(r) || []); };
-  let docs = await run([searchGoogleBooks(value, { lang: 'pt', max: 20 }), searchOpenLibrary(`q=${q}&language=por`, 20)]);
-  if (docs.length < 8) docs = docs.concat(await run([searchGoogleBooks(value, { max: 20 }), searchOpenLibrary(`q=${q}`, 20)]));
+  const gb = o => track('Google Livros', searchGoogleBooks(value, o)), ol = (qs) => track('Open Library', searchOpenLibrary(qs, 40));
+  let docs = await run([gb({ lang: 'pt', max: 40 }), ol(`q=${q}&language=por`), ol(`title=${q}&language=por`)]);
+  if (docs.length < 12) docs = docs.concat(await run([gb({ max: 40 }), ol(`q=${q}`), ol(`title=${q}`)]));
   if (!anyOk) throw new Error('offline');
   return docs;
 }
 async function lookup(kind, value) {
   if (kind === 'isbn') {
     let docs = [], failed = 0;
-    for (const fn of [searchOpenLibrary.bind(null, 'isbn=' + value), searchBrasilApi.bind(null, value), searchGoogleBooks.bind(null, 'isbn:' + value)]) {
-      try { docs = await fn(); } catch (e) { failed++; }
+    for (const [name, fn] of [['Open Library', () => searchOpenLibrary('isbn=' + value)], ['BrasilAPI', () => searchBrasilApi(value)], ['Google Livros', () => searchGoogleBooks('isbn:' + value)]]) {
+      try { docs = await track(name, fn()); } catch (e) { failed++; }
       if (docs.length) return docs;
     }
     if (failed === 3) throw new Error('offline');
@@ -235,17 +242,22 @@ async function lookup(kind, value) {
     if (docs.length) break;
   }
   const seen = new Set();
-  return docs.filter(d => { const k = norm1(d.title) + '|' + norm1(d.authors[0]); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 20);
+  return docs.filter(d => { const k = norm1(d.title) + '|' + norm1(d.authors[0]); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 40);
 }
 
+function srcNote() {
+  const parts = Object.entries(srcStatus).map(([n, o]) => o.ok ? `${n} ✓ (${o.n})` : `${n} ✗ ${o.why}`);
+  const tip = srcStatus['Google Livros'] && !srcStatus['Google Livros'].ok && gbLimited ? ' Para o Google funcionar sempre, cadastre sua chave em Progresso → Busca de livros.' : '';
+  return el('p', { class: 'meta srcnote' }, (parts.length ? 'Fontes: ' + parts.join(' · ') + '.' : '') + tip);
+}
 async function runSearch(kind, value, autoPick = false) {
   const box = $('#results');
-  gbLimited = false;
+  gbLimited = false; srcStatus = {};
   box.replaceChildren(el('p', { class: 'meta' }, 'Buscando…'));
   try {
     const docs = await lookup(kind, value);
     if (!docs.length) {
-      box.replaceChildren(el('p', { class: 'meta' }, (gbLimited ? 'O Google Livros atingiu o limite gratuito de consultas agora (ele é compartilhado). ' : '') + 'Nada encontrado nas bases consultadas — edições especiais muitas vezes não estão nelas. Preencha à mão e use “Foto da capa” para cadastrar a sua edição.'));
+      box.replaceChildren(el('p', { class: 'meta' }, 'Nada encontrado — edições especiais muitas vezes não estão nessas bases. Preencha à mão e use “Foto da capa” para cadastrar a sua edição.'), srcNote());
       return;
     }
     const btns = docs.map(d => el('button', {
@@ -253,12 +265,13 @@ async function runSearch(kind, value, autoPick = false) {
         form.elements.title.value = d.title || form.elements.title.value;
         form.elements.author.value = d.authors[0] || form.elements.author.value;
         if (d.pages) form.elements.totalPages.value = d.pages;
+        if (d.genre && !form.elements.genre.value.trim()) form.elements.genre.value = d.genre;
         pickedCover = d.coverId || null; pickedCoverUrl = d.coverUrl || null; paintCover();
         box.replaceChildren(el('p', { class: 'meta' }, (pickedCover || pickedCoverUrl) ? '✓ Dados e capa selecionados.' : '✓ Dados selecionados (sem capa disponível).'));
       }
     }, d.thumb ? el('img', { src: d.thumb, alt: '', loading: 'lazy' }) : el('span', { class: 'nocover' }, '📕'),
       el('span', {}, el('b', {}, d.title), el('br'), d.authors.slice(0, 2).join(', ') + (d.pages ? ` · ${d.pages} págs` : ''))));
-    box.replaceChildren(...(btns.length > 1 ? [el('p', { class: 'meta' }, `${btns.length} resultados — toque no certo`)] : []), ...btns);
+    box.replaceChildren(...(btns.length > 1 ? [el('p', { class: 'meta' }, `${btns.length} resultados — toque no certo`)] : []), ...btns, srcNote());
     if (autoPick && btns.length === 1) btns[0].click();
   } catch (e) {
     box.replaceChildren(el('p', { class: 'meta' }, 'Não foi possível buscar agora (sem conexão?). Você pode preencher manualmente.'));
@@ -398,6 +411,26 @@ function icon(name, cls = '') {
   s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'ic ' + cls); s.setAttribute('aria-hidden', 'true');
   s.innerHTML = ICONS[name];
   return s;
+}
+const GENRES = ['Romance', 'Ficção e literatura', 'Literatura brasileira', 'Clássicos', 'Fantasia', 'Ficção científica', 'Suspense e policial', 'Terror', 'Poesia', 'Contos e crônicas',
+  'Biografia', 'História', 'Filosofia', 'Psicologia', 'Autoajuda', 'Negócios', 'Ciências', 'Religião e espiritualidade', 'Infantojuvenil', 'Quadrinhos e mangás', 'Técnico e educação', 'Outros'];
+const GENRE_RULES = [
+  [/fantasy|fantasia/i, 'Fantasia'], [/science fiction|fic[cç][aã]o cient[ií]fica|sci-?fi/i, 'Ficção científica'],
+  [/mystery|thriller|suspense|policial|crime|detective|detetive/i, 'Suspense e policial'], [/horror|terror/i, 'Terror'],
+  [/poetry|poesia|poemas|poems/i, 'Poesia'], [/short stories|contos|cr[oô]nicas|essays?|ensaios/i, 'Contos e crônicas'],
+  [/comic|graphic novel|quadrinhos|mang[aá]/i, 'Quadrinhos e mangás'], [/juvenile|children|infantil|infantojuvenil|young adult|juvenil/i, 'Infantojuvenil'],
+  [/biograph|memoir|biografia|mem[oó]rias|autobiog/i, 'Biografia'], [/philosoph|filosofia/i, 'Filosofia'], [/psycholog|psicologia|psican[aá]lise/i, 'Psicologia'],
+  [/self-help|autoajuda|desenvolvimento pessoal|personal growth/i, 'Autoajuda'], [/business|economics|neg[oó]cios|administra|financ|marketing|investiment/i, 'Negócios'],
+  [/religio|spiritual|espirit|teolog|b[ií]blia|bible/i, 'Religião e espiritualidade'], [/history|hist[oó]ria/i, 'História'],
+  [/science|ci[eê]ncia|physics|f[ií]sica|mathematic|matem[aá]tica|biology|biologia|computer|computa/i, 'Ciências'], [/education|educa[cç][aã]o|technical|t[eé]cnic|engenharia|direito|law/i, 'Técnico e educação'],
+  [/brazilian|literatura brasileira|brasil/i, 'Literatura brasileira'], [/classic|cl[aá]ssic/i, 'Clássicos'],
+  [/romance|love stories|romantic|romântic/i, 'Romance'], [/fiction|fic[cç][aã]o|literat|literary|novel/i, 'Ficção e literatura']
+];
+function guessGenre(list) {
+  const t = (list || []).join(' | ');
+  if (!t) return '';
+  for (const [re, g] of GENRE_RULES) if (re.test(t)) return g;
+  return '';
 }
 const TABS = [['reading', 'Lendo'], ['want', 'Fila'], ['done', 'Lidos'], ['stats', 'Progresso']];
 const TITLES = { reading: 'Lendo agora', want: 'Próximas leituras', done: 'Lidos', stats: 'Seu progresso' };
@@ -543,6 +576,9 @@ function renderStats() {
         el('span', { class: 'val' }, x.pages ? String(x.pages) : ''),
         el('div', { class: 'col' }, Object.assign(el('i', { class: x.pages ? '' : 'zero' }), { style: `height:${x.pages ? Math.max(8, (x.pages / max) * 100) : 5}%` })),
         x.label)))),
+    monthsCard(done),
+    genreCard(done),
+    daysCard(),
     reminderCard(),
     HOSTED ? null : searchCard(),
     el('div', { class: 'card' }, el('h2', {}, '💾 Backup'),
@@ -553,6 +589,73 @@ function renderStats() {
         el('input', { id: 'file', type: 'file', accept: 'application/json', hidden: true, onchange: importData })))
   ];
 }
+// ---- métricas extras ----
+const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const parseD = t => { const [y, m, d] = t.split('-').map(Number); return new Date(y, m - 1, d); };
+const daysBetween = (a, b) => Math.round((parseD(b) - parseD(a)) / 864e5) + 1;
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+function monthsCard(done) {
+  const now = new Date(), cols = [];
+  for (let i = 11; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+    cols.push({ key, label: MONTHS[d.getMonth()], jan: d.getMonth() === 0, y: d.getFullYear(), n: done.filter(b => (b.finishedAt || '').startsWith(key)).length, cur: i === 0 });
+  }
+  const max = Math.max(1, ...cols.map(c => c.n)), total = cols.reduce((s, c) => s + c.n, 0);
+  return el('div', { class: 'card' }, el('h2', {}, 'Livros lidos por mês'),
+    el('p', { class: 'meta', style: 'margin:0' }, `${plural(total, 'livro', 'livros')} nos últimos 12 meses · média de ${(total / 12).toFixed(1).replace('.', ',')} por mês`),
+    el('div', { class: 'chart months' }, cols.map(c => el('div', { class: c.cur ? 'today' : '' },
+      el('span', { class: 'val' }, c.n ? String(c.n) : ''),
+      el('div', { class: 'col' }, Object.assign(el('i', { class: c.n ? '' : 'zero' }), { style: `height:${c.n ? Math.max(10, (c.n / max) * 100) : 5}%` })),
+      c.label, c.jan ? el('small', {}, String(c.y).slice(2)) : null))));
+}
+
+const SEG_COLORS = ['#34b08c', '#f0a04b', '#6c7fd6', '#d06aa6', '#56b0d8', '#c2a552', '#e58a4b', '#8a8f98'];
+function genreCard(done) {
+  if (!done.length) return el('div', { class: 'card' }, el('h2', {}, 'Lidos por segmento'), el('p', { class: 'meta' }, 'Quando você terminar livros com segmento preenchido, a distribuição aparece aqui.'));
+  const map = new Map();
+  done.forEach(b => { const g = (b.genre || '').trim() || 'Sem segmento'; map.set(g, (map.get(g) || 0) + 1); });
+  let rows = [...map].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt'));
+  if (rows.length > 8) { const rest = rows.slice(7).reduce((s, r) => s + r[1], 0); rows = [...rows.slice(0, 7), ['Outros segmentos', rest]]; }
+  const total = done.length;
+  let acc = 0;
+  const stops = rows.map(([, n], i) => { const a0 = acc / total * 100; acc += n; return `${SEG_COLORS[i]} ${a0.toFixed(2)}% ${(acc / total * 100).toFixed(2)}%`; }).join(',');
+  const donut = el('div', { class: 'donut', role: 'img', ariaLabel: 'Distribuição de livros lidos por segmento' }, el('div', { class: 'hole' }, el('b', {}, String(total)), el('small', {}, total === 1 ? 'livro' : 'livros')));
+  donut.style.background = `conic-gradient(${stops})`;
+  const legend = el('div', { class: 'legend' }, rows.map(([g, n], i) => {
+    const dot = el('i'); dot.style.background = SEG_COLORS[i];
+    return el('div', { class: 'lg' }, dot, el('span', { class: 'gname' }, g), el('b', {}, `${n}`), el('span', { class: 'pc' }, `${Math.round(n / total * 100)}%`));
+  }));
+  const hint = map.has('Sem segmento') ? el('p', { class: 'meta', style: 'margin:10px 0 0' }, 'Dica: edite um livro e preencha o campo “Segmento” para ele entrar na conta certa.') : null;
+  return el('div', { class: 'card' }, el('h2', {}, 'Lidos por segmento'), el('div', { class: 'segrow' }, donut, legend), hint);
+}
+
+function daysCard() {
+  const rows = state.books.filter(b => b.startedAt && (b.status === 'done' || b.status === 'reading'))
+    .map(b => {
+      const end = b.status === 'done' ? (b.finishedAt || today()) : today();
+      const span = Math.max(1, daysBetween(b.startedAt, end));
+      const active = new Set(state.log.filter(l => l.bookId === b.id).map(l => l.date)).size;
+      return { b, span, active, done: b.status === 'done', end };
+    }).sort((a, b) => (b.end).localeCompare(a.end));
+  if (!rows.length) return el('div', { class: 'card' }, el('h2', {}, 'Dias de leitura por livro'), el('p', { class: 'meta' }, 'Aparece aqui quando você começar a ler um livro.'));
+  const fin = rows.filter(r => r.done);
+  const avg = fin.length ? Math.round(fin.reduce((s, r) => s + r.span, 0) / fin.length) : 0;
+  const max = Math.max(...rows.map(r => r.span));
+  const shown = rows.slice(0, 12);
+  return el('div', { class: 'card' }, el('h2', {}, 'Dias de leitura por livro'),
+    avg ? el('p', { class: 'meta', style: 'margin:0 0 10px' }, `Você leva em média ${plural(avg, 'dia', 'dias')} para terminar um livro.`) : null,
+    ...shown.map(r => {
+      const fill = Object.assign(el('i'), { style: `width:${Math.max(4, r.span / max * 100)}%` });
+      return el('div', { class: 'drow' },
+        el('div', { class: 'dtop' }, el('span', { class: 'dtitle' }, r.b.title), el('b', {}, plural(r.span, 'dia', 'dias') + (r.done ? '' : ' · lendo'))),
+        el('div', { class: 'dbar' }, fill),
+        el('span', { class: 'meta' }, `${fmtDate(r.b.startedAt)} → ${r.done ? fmtDate(r.b.finishedAt) : 'hoje'}` + (r.active ? ` · ${plural(r.active, 'dia', 'dias')} com registro` : '')));
+    }),
+    rows.length > shown.length ? el('p', { class: 'meta', style: 'margin:8px 0 0' }, `Mostrando os ${shown.length} mais recentes de ${rows.length}.`) : null);
+}
+
 function searchCard() {
   const inp = el('input', { type: 'text', value: gbKey(), placeholder: 'Cole aqui (opcional)', autocomplete: 'off', spellcheck: false, ariaLabel: 'Chave da API do Google Livros' });
   inp.addEventListener('change', () => { try { const v = inp.value.trim(); if (v) localStorage.setItem('leituras.gbkey', v); else localStorage.removeItem('leituras.gbkey'); } catch (e) { /* ok */ } });
@@ -590,7 +693,7 @@ function openDialog(id) {
   $('#results').replaceChildren();
   $('#dlg-title').textContent = id ? 'Editar livro' : 'Novo livro';
   $('#btn-delete').style.display = id ? '' : 'none';
-  for (const k of ['title', 'author', 'totalPages', 'status', 'rating', 'notes']) form.elements[k].value = b[k] ?? '';
+  for (const k of ['title', 'author', 'totalPages', 'status', 'rating', 'notes', 'genre']) form.elements[k].value = b[k] ?? '';
   paintStars(Number(b.rating) || 0);
   paintCover();
   dlg.showModal();
@@ -603,19 +706,28 @@ function paintCover() {
   $('#cover-prev').replaceChildren(src ? el('img', { src, alt: 'Capa atual', class: 'cover sm' }) : el('span', { class: 'meta' }, 'Sem capa'));
   $('#btn-nocover').hidden = !src;
 }
-function photoToCover(file) {
-  return new Promise((res, rej) => {
-    const img = new Image(), url = URL.createObjectURL(file);
-    img.onload = () => {
-      const W = 160, H = 240, c = document.createElement('canvas');
-      c.width = W; c.height = H;
-      const r = Math.max(W / img.width, H / img.height), w = img.width * r, h = img.height * r;
-      c.getContext('2d').drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
-      URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.7));
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('img')); };
-    img.src = url;
-  });
+async function photoToCover(file) {
+  let src, w, h, done = () => {};
+  try { const bmp = await createImageBitmap(file); src = bmp; w = bmp.width; h = bmp.height; done = () => bmp.close && bmp.close(); }
+  catch (e) {
+    const url = URL.createObjectURL(file);
+    try {
+      src = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('decode')); i.src = url; });
+      w = src.naturalWidth; h = src.naturalHeight;
+    } finally { URL.revokeObjectURL(url); }
+  }
+  if (!w || !h) throw new Error('size');
+  const W = 160, H = 240, c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+  const r = Math.max(W / w, H / h);
+  ctx.drawImage(src, (W - w * r) / 2, (H - h * r) / 2, w * r, h * r);
+  done();
+  let out = c.toDataURL('image/jpeg', 0.7);
+  if (out.length > 50000) out = c.toDataURL('image/jpeg', 0.45);
+  if (!out.startsWith('data:image/jpeg')) throw new Error('encode');
+  return out;
 }
 function paintStars(n) {
   form.elements.rating.value = n || '';
@@ -629,7 +741,7 @@ form.addEventListener('submit', () => {
   const f = Object.fromEntries(new FormData(form));
   const data = {
     title: f.title.trim(), author: f.author.trim(), totalPages: Math.max(0, Number(f.totalPages) || 0),
-    status: f.status, rating: Math.min(5, Math.max(0, Number(f.rating) || 0)), notes: f.notes.trim()
+    status: f.status, rating: Math.min(5, Math.max(0, Number(f.rating) || 0)), notes: f.notes.trim(), genre: (f.genre || '').trim().slice(0, 40)
   };
   if (!data.title) return;
   let b = editingId && state.books.find(x => x.id === editingId);
@@ -647,7 +759,7 @@ $('#photo').onchange = async e => {
   const f = e.target.files[0]; e.target.value = '';
   if (!f) return;
   try { pickedCoverUrl = await photoToCover(f); pickedCover = null; paintCover(); }
-  catch (err) { ask('Não consegui ler essa imagem.', { confirm: false }); }
+  catch (err) { ask(`Não consegui usar essa imagem (${f.type || 'formato desconhecido'}, ${Math.round(f.size / 1024)} KB; motivo: ${err && err.message || 'erro'}). Tente uma foto JPEG ou PNG, ou salve a imagem na galeria e escolha-a de lá.`, { confirm: false }); }
 };
 $('#btn-nocover').onclick = () => { pickedCover = null; pickedCoverUrl = null; paintCover(); };
 $('#btn-search').onclick = searchBooks;
@@ -669,6 +781,7 @@ $('#tabs').addEventListener('click', e => {
 });
 
 buildNav();
+$('#genres').replaceChildren(...GENRES.map(g => el('option', { value: g })));
 if (HOSTED) document.querySelectorAll('[data-net]').forEach(n => { n.hidden = true; });
 normalizeQueue();
 render();

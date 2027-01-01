@@ -11,13 +11,13 @@ let state = load();
 let tab = 'reading';
 let editingId = null;
 
-function norm(s) { return { books: s.books, log: s.log || [], goal: s.goal || 12, reminder: { ...DEF_REMINDER, ...(s.reminder || {}) } }; }
+function norm(s) { return { books: s.books, log: s.log || [], goal: s.goal || 12, medals: s.medals || null, reminder: { ...DEF_REMINDER, ...(s.reminder || {}) } }; }
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
     if (s && Array.isArray(s.books)) return norm(s);
   } catch (e) { /* ignora */ }
-  return { books: [], log: [], goal: 12, reminder: { ...DEF_REMINDER } };
+  return { books: [], log: [], goal: 12, medals: null, reminder: { ...DEF_REMINDER } };
 }
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* armazenamento indisponível */ }
@@ -381,7 +381,7 @@ function finish(b, logRest = true) {
   if (!b.startedAt) b.startedAt = b.finishedAt;
 }
 
-function render() { renderView(); checkReminder(); }
+function render() { renderView(); checkReminder(); checkMedals(); }
 
 // ---- lembretes ----
 const pad = n => String(n).padStart(2, '0');
@@ -548,7 +548,8 @@ function renderView() {
       }
     } }, '🎲 Sortear uma leitura' + (queueFilter ? ' deste segmento' : '')));
   }
-  if (!list.length) {
+  const paused = tab === 'reading' ? state.books.filter(b => b.status === 'paused').sort((a, b) => (b.pausedAt || '').localeCompare(a.pausedAt || '')) : [];
+  if (!list.length && !paused.length) {
     const txt = {
       reading: ['Nenhum livro em andamento', 'Comece um livro da sua fila ou adicione um novo.'],
       want: ['Sua fila está vazia', 'Adicione os livros que você quer ler e organize a ordem arrastando.'],
@@ -557,7 +558,9 @@ function renderView() {
     v.append(el('div', { class: 'empty' }, el('div', { class: 'bubble' }, icon(tab)), el('h3', {}, txt[0]), el('p', {}, txt[1]),
       el('button', { class: 'primary', onclick: () => openDialog() }, 'Adicionar livro')));
   } else {
+    if (tab === 'reading' && !list.length) v.append(el('p', { class: 'meta' }, 'Nenhum livro em andamento agora. Retome um pausado ou comece um da fila.'));
     v.append(...list.map((b, i) => { const c = card(b); c.style.setProperty('--i', i); return c; }));
+    if (paused.length) v.append(el('h3', { class: 'sechead' }, `⏸ Pausados (${paused.length})`), ...paused.map((b, i) => { const c = card(b); c.style.setProperty('--i', i); return c; }));
   }
   if (focusId) { const f = $(`[data-id="${focusId}"]`); if (f) f.focus(); focusId = null; }
 }
@@ -607,7 +610,17 @@ function card(b) {
 
   const c = el('article', { class: 'card book' });
   c.append(el('div', { class: 'row', style: 'align-items:flex-start' }, cover(b), titleBlock(), edit));
-  if (b.status === 'reading') {
+  if (b.status === 'paused') {
+    c.classList.add('paused');
+    if (b.totalPages) c.append(el('div', { class: 'pbar' }, Object.assign(el('i'), { style: `width:${pct(b)}%` })));
+    c.append(el('div', { class: 'pline' },
+      el('span', {}, 'Parou na página ', el('b', {}, String(b.currentPage)), b.totalPages ? ` de ${b.totalPages}` : ''),
+      el('span', {}, b.pausedAt ? `desde ${fmtDate(b.pausedAt)}` : '')));
+    c.append(el('div', { class: 'controls' },
+      el('button', { class: 'primary', onclick: () => { b.status = 'reading'; b.pausedAt = null; save(); tab = 'reading'; render(); } }, '▶ Retomar'),
+      el('span', { class: 'spacer' }),
+      el('button', { class: 'ghostbtn', onclick: () => { b.status = 'want'; b.pausedAt = null; b.order = -1; normalizeQueue(); save(); tab = 'want'; render(); } }, 'Devolver à fila')));
+  } else if (b.status === 'reading') {
     if (b.totalPages) c.append(el('div', { class: 'pbar' }, Object.assign(el('i'), { style: `width:${pct(b)}%` })));
     c.append(el('div', { class: 'pline' },
       el('span', {}, 'Página ', el('b', {}, String(b.currentPage)), b.totalPages ? ` de ${b.totalPages}` : ''),
@@ -623,6 +636,10 @@ function card(b) {
       el('span', { class: 'spacer' }),
       el('button', { class: 'primary', onclick: () => setProgress(b, Number(inp.value)) }, 'Salvar'),
       el('button', { class: 'finish', onclick: () => { finish(b); save(); render(); } }, 'Terminei ✓')));
+    c.append(el('button', { type: 'button', class: 'pausebtn', onclick: () => {
+      const t = timerGet(); if (t && t.id === b.id) timerStop(b);
+      b.status = 'paused'; b.pausedAt = today(); save(); render();
+    } }, '⏸ Pausar leitura'));
   } else {
     c.append(el('div', { class: 'stars', ariaLabel: `Nota ${b.rating || 0} de 5` }, stars(b.rating)));
     c.append(el('div', { class: 'meta', style: 'margin-top:4px' }, `${b.totalPages ? b.totalPages + ' páginas · ' : ''}terminado em ${fmtDate(b.finishedAt)}`));
@@ -666,6 +683,7 @@ function renderStats() {
         el('span', { class: 'val' }, x.pages ? String(x.pages) : ''),
         el('div', { class: 'col' }, Object.assign(el('i', { class: x.pages ? '' : 'zero' }), { style: `height:${x.pages ? Math.max(8, (x.pages / max) * 100) : 5}%` })),
         x.label)))),
+    medalsCard(),
     monthsCard(done),
     genreCard(done),
     daysCard(),
@@ -679,6 +697,78 @@ function renderStats() {
         el('input', { id: 'file', type: 'file', accept: 'application/json', hidden: true, onchange: importData })))
   ];
 }
+// ---- medalhas ----
+function bestStreak() {
+  const ds = [...new Set(state.log.map(l => l.date))].sort();
+  let best = 0, run = 0, prev = null;
+  for (const d of ds) {
+    run = prev && daysBetween(prev, d) === 2 ? run + 1 : 1; // daysBetween conta os dois extremos
+    best = Math.max(best, run); prev = d;
+  }
+  return best;
+}
+function medalList() {
+  const done = state.books.filter(b => b.status === 'done');
+  const pages = state.log.reduce((s, l) => s + (l.pages || 0), 0);
+  const hours = state.log.reduce((s, l) => s + (l.min || 0), 0) / 60;
+  const segs = new Set(done.map(b => (b.genre || '').trim()).filter(Boolean)).size;
+  const year = String(new Date().getFullYear());
+  const doneYear = done.filter(b => (b.finishedAt || '').startsWith(year)).length;
+  const fast = done.filter(b => b.totalPages >= 150 && b.startedAt && b.finishedAt && daysBetween(b.startedAt, b.finishedAt) <= 3).length;
+  const big = done.filter(b => b.totalPages >= 500).length;
+  const rated = done.filter(b => b.rating > 0).length;
+  const st = bestStreak();
+  const M = (id, icon, name, desc, cur, target) => ({ id, icon, name, desc, cur, target });
+  return [
+    M('s3', '🔥', 'Pegou o ritmo', '3 dias seguidos lendo', st, 3),
+    M('s7', '🔥', 'Semana de leitura', '7 dias seguidos', st, 7),
+    M('s30', '🌋', 'Hábito de ferro', '30 dias seguidos', st, 30),
+    M('s100', '☄️', 'Lenda da constância', '100 dias seguidos', st, 100),
+    M('b1', '📗', 'Primeiro livro', 'Termine 1 livro', done.length, 1),
+    M('b5', '📚', 'Leitor de verdade', 'Termine 5 livros', done.length, 5),
+    M('b10', '🏠', 'Estante cheia', 'Termine 10 livros', done.length, 10),
+    M('b25', '🦉', 'Bibliófilo', 'Termine 25 livros', done.length, 25),
+    M('b50', '🏛️', 'Devorador de livros', 'Termine 50 livros', done.length, 50),
+    M('b100', '👑', 'Centenário', 'Termine 100 livros', done.length, 100),
+    M('p1', '📄', 'Mil páginas', 'Leia 1.000 páginas', pages, 1000),
+    M('p5', '📖', 'Cinco mil páginas', 'Leia 5.000 páginas', pages, 5000),
+    M('p10', '🗻', 'Dez mil páginas', 'Leia 10.000 páginas', pages, 10000),
+    M('p25', '🚀', 'Vinte e cinco mil', 'Leia 25.000 páginas', pages, 25000),
+    M('h10', '⏱️', '10 horas cronometradas', 'Use o cronômetro por 10 h', Math.floor(hours), 10),
+    M('h50', '⌛', '50 horas cronometradas', 'Use o cronômetro por 50 h', Math.floor(hours), 50),
+    M('g3', '🧭', 'Explorador', 'Termine livros de 3 segmentos', segs, 3),
+    M('g6', '🌍', 'Curioso', 'Termine livros de 6 segmentos', segs, 6),
+    M('big', '🧱', 'Calhamaço vencido', 'Termine um livro de 500+ páginas', big, 1),
+    M('fast', '⚡', 'Leitura relâmpago', '150+ páginas em até 3 dias', fast, 1),
+    M('crit', '⭐', 'Crítico literário', 'Dê nota a 10 livros lidos', rated, 10),
+    M('goal', '🎯', 'Meta do ano', 'Bata a meta anual de livros', doneYear, state.goal || 12)
+  ];
+}
+function checkMedals() {
+  if (!state.books || $('#ask').open) return;
+  const all = medalList();
+  if (!state.medals) { state.medals = {}; all.filter(m => m.cur >= m.target).forEach(m => { state.medals[m.id] = today(); }); save(); return; }
+  const fresh = all.filter(m => m.cur >= m.target && !state.medals[m.id]);
+  if (!fresh.length) return;
+  fresh.forEach(m => { state.medals[m.id] = today(); });
+  save();
+  ask(`🏅 ${fresh.length > 1 ? 'Novas medalhas' : 'Nova medalha'}: ${fresh.map(m => m.icon + ' ' + m.name).join(' · ')}`, { confirm: false });
+}
+function medalsCard() {
+  const all = medalList(), got = all.filter(m => m.cur >= m.target);
+  const next = all.filter(m => m.cur < m.target).sort((a, b) => b.cur / b.target - a.cur / a.target)[0];
+  const tiles = all.map(m => {
+    const on = m.cur >= m.target;
+    const t = el('div', { class: 'medal' + (on ? ' on' : ''), title: m.desc + (on && state.medals && state.medals[m.id] ? ' · conquistada em ' + fmtDate(state.medals[m.id]) : '') },
+      el('div', { class: 'mi' }, m.icon), el('b', {}, m.name),
+      el('small', {}, on ? '✓ conquistada' : `${Math.min(m.cur, m.target)}/${m.target}`));
+    return t;
+  });
+  return el('div', { class: 'card' }, el('h2', {}, 'Medalhas'),
+    el('p', { class: 'meta', style: 'margin:0 0 12px' }, `${got.length} de ${all.length} conquistadas` + (next ? ` · próxima: ${next.icon} ${next.name} (${Math.min(next.cur, next.target)}/${next.target})` : ' · todas conquistadas! 🎉')),
+    el('div', { class: 'medals' }, tiles));
+}
+
 // ---- métricas extras ----
 const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const parseD = t => { const [y, m, d] = t.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -746,7 +836,7 @@ function daysCard() {
     rows.length > shown.length ? el('p', { class: 'meta', style: 'margin:8px 0 0' }, `Mostrando os ${shown.length} mais recentes de ${rows.length}.`) : null);
 }
 
-const APP_VERSION = 'v21';
+const APP_VERSION = 'v22';
 function searchCard() {
   const inp = el('input', { type: 'text', value: gbKey(), placeholder: 'Cole aqui (opcional)', autocomplete: 'off', spellcheck: false, ariaLabel: 'Chave da API do Google Livros' });
   inp.addEventListener('change', () => { try { const v = inp.value.trim(); if (v) localStorage.setItem('leituras.gbkey', v); else localStorage.removeItem('leituras.gbkey'); } catch (e) { /* ok */ } });
@@ -843,7 +933,8 @@ form.addEventListener('submit', () => {
   if (b.status === 'reading' && !b.startedAt) b.startedAt = today();
   if (b.status === 'done') finish(b);
   else { b.finishedAt = null; if (b.totalPages && b.currentPage > b.totalPages) b.currentPage = b.totalPages; }
-  normalizeQueue(); save(); tab = b.status; render();
+  if (b.status !== 'paused') b.pausedAt = null; else if (!b.pausedAt) b.pausedAt = today();
+  normalizeQueue(); save(); tab = b.status === 'paused' ? 'reading' : b.status; render();
 });
 $('#btn-photo').onclick = () => $('#photo').click();
 $('#photo').onchange = async e => {

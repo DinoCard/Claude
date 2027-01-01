@@ -229,3 +229,17 @@ dialog[open]{animation:sheet .32s cubic-bezier(.2,.8,.2,1)}
 .timer.on{padding:8px 12px;border-radius:14px;background:var(--primary-soft);justify-content:space-between}
 .timer.on span{font:700 1.15rem/1 var(--serif);color:var(--primary);font-variant-numeric:tabular-nums}
 .timer.on button{background:var(--primary);color:#fff}
+
+/* pausados e medalhas */
+.sechead{margin:22px 2px 10px;font-size:1rem;color:var(--muted)}
+.card.paused{opacity:.92}
+.card.paused .pbar i{background:var(--muted)}
+.pausebtn{display:block;margin:10px auto 0;padding:8px 14px;border-radius:99px;background:transparent;color:var(--muted);font-size:.82rem;font-weight:600}
+.ghostbtn{padding:9px 14px;border-radius:99px;background:var(--surface-2);color:var(--ink);font-size:.85rem;font-weight:600}
+.medals{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.medal{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;padding:12px 6px;border-radius:16px;background:var(--surface-2);min-width:0}
+.medal .mi{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font-size:1.7rem;background:var(--surface);filter:grayscale(1);opacity:.45}
+.medal b{font-size:.74rem;line-height:1.15}
+.medal small{font-size:.68rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.medal.on .mi{filter:none;opacity:1;background:linear-gradient(145deg,#ffe29a,#f0a04b);box-shadow:0 4px 14px rgba(240,160,75,.35)}
+.medal.on small{color:var(--primary);font-weight:700}

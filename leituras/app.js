@@ -162,15 +162,6 @@ async function startScan() {
   }, 300);
 }
 
-// Busca em duas fontes: Open Library primeiro, Google Livros como reserva (cobre melhor edições brasileiras).
-async function searchOpenLibrary(qs, limit = 6) {
-  const r = await fetch(`https://openlibrary.org/search.json?limit=${limit}&fields=title,author_name,cover_i,number_of_pages_median,subject,language,isbn&` + qs);
-  if (!r.ok) throw new Error(r.status);
-  return ((await r.json()).docs || []).map(d => ({
-    title: d.title, authors: d.author_name || [], pages: d.number_of_pages_median || 0,
-    coverId: d.cover_i || null, thumb: d.cover_i ? coverUrl(d.cover_i, 'S') : null, genre: guessGenre((d.subject || []).slice(0, 12)), lang: (d.language || []).includes('por') ? 'pt' : (d.language || [])[0] || '', isbns: (d.isbn || []).filter(isBrIsbn).slice(0, 3)
-  }));
-}
 const safeImg = u => {
   u = String(u || '').replace(/^http:/, 'https:');
   if (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(u) && u.length < 60000) return u;
@@ -232,19 +223,19 @@ async function textSearch(value) {
   const okv = r => (r.status === 'fulfilled' ? r.value : null);
   let anyOk = false;
   const run = async (fns) => { const rs = await Promise.allSettled(fns); anyOk = anyOk || rs.some(r => r.status === 'fulfilled'); return rs.flatMap(r => okv(r) || []); };
-  const gb = o => track('Google Livros', searchGoogleBooks(value, o)), ol = (qs) => track('Open Library', searchOpenLibrary(qs, 40));
-  const docs = await run([gb({ lang: 'pt', max: 40 }), gb({ lang: 'pt', max: 40, start: 40 }), gb({ max: 40 }), ol(`q=${q}&language=por`), ol(`title=${q}&language=por`), ol(`q=${q}`)]);
+  const gb = o => track('Google Livros', searchGoogleBooks(value, o));
+  const docs = await run([gb({ lang: 'pt', max: 40 }), gb({ lang: 'pt', max: 40, start: 40 }), gb({ max: 40 })]);
   if (!anyOk) throw new Error('offline');
   return docs;
 }
 async function lookup(kind, value) {
   if (kind === 'isbn') {
     let docs = [], failed = 0;
-    for (const [name, fn] of [['Open Library', () => searchOpenLibrary('isbn=' + value)], ['BrasilAPI', () => searchBrasilApi(value)], ['Google Livros', () => searchGoogleBooks('isbn:' + value)]]) {
+    for (const [name, fn] of [['Google Livros', () => searchGoogleBooks('isbn:' + value)], ['BrasilAPI', () => searchBrasilApi(value)]]) {
       try { docs = await track(name, fn()); } catch (e) { failed++; }
       if (docs.length) return docs;
     }
-    if (failed === 3) throw new Error('offline');
+    if (failed === 2) throw new Error('offline');
     return docs;
   }
   // Texto: português primeiro; se não achar, tenta de novo sem marcas de edição e, por fim, só com as primeiras palavras.
@@ -681,12 +672,12 @@ function daysCard() {
     rows.length > shown.length ? el('p', { class: 'meta', style: 'margin:8px 0 0' }, `Mostrando os ${shown.length} mais recentes de ${rows.length}.`) : null);
 }
 
-const APP_VERSION = 'v15';
+const APP_VERSION = 'v16';
 function searchCard() {
   const inp = el('input', { type: 'text', value: gbKey(), placeholder: 'Cole aqui (opcional)', autocomplete: 'off', spellcheck: false, ariaLabel: 'Chave da API do Google Livros' });
   inp.addEventListener('change', () => { try { const v = inp.value.trim(); if (v) localStorage.setItem('leituras.gbkey', v); else localStorage.removeItem('leituras.gbkey'); } catch (e) { /* ok */ } });
   return el('div', { class: 'card' }, el('h2', {}, '🔎 Busca de livros'),
-    el('p', { class: 'meta' }, 'A busca consulta Open Library, BrasilAPI (por ISBN) e Google Livros. O Google limita consultas sem chave; com uma chave gratuita sua a busca fica estável. A chave fica só neste aparelho e não entra no backup.'),
+    el('p', { class: 'meta' }, 'A busca usa o Google Livros (e a BrasilAPI como reserva quando você busca por ISBN). O Google limita consultas sem chave; com uma chave gratuita sua a busca fica estável. A chave fica só neste aparelho e não entra no backup.'),
     inp, el('p', { class: 'meta', style: 'margin:10px 0 0;font-size:.72rem' }, 'Versão do app: ' + APP_VERSION));
 }
 const stat = (emo, n, label, i = 0) => {

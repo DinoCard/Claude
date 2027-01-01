@@ -181,14 +181,25 @@ let gbLimited = false; // o Google Livros recusou por limite de consultas
 let srcStatus = {};
 function track(name, p) {
   p.then(v => { const o = srcStatus[name]; if (!o || o.ok) srcStatus[name] = { ok: true, n: (o ? o.n : 0) + v.length }; },
-    e => { srcStatus[name] = { ok: false, why: e && e.message === 'limit' ? 'limite de consultas' : 'indisponível' }; });
+    e => { srcStatus[name] = { ok: false, why: (e && e.why) || 'indisponível' }; });
   return p;
 }
 async function searchGoogleBooks(q, { lang = '', max = 6, start = 0 } = {}) {
   const key = gbKey();
   const r = await fetch(`https://www.googleapis.com/books/v1/volumes?maxResults=${max}&startIndex=${start}&printType=books${lang ? '&langRestrict=' + lang : ''}${key ? '&key=' + encodeURIComponent(key) : ''}&q=` + encodeURIComponent(q));
-  if (r.status === 429 || r.status === 403) { gbLimited = true; throw new Error('limit'); }
-  if (!r.ok) throw new Error(r.status);
+  if (!r.ok) {
+    let info = {};
+    try { info = (await r.json()).error || {}; } catch (e) { /* sem corpo */ }
+    const reason = String((info.errors && info.errors[0] && info.errors[0].reason) || info.status || r.status);
+    const msg = String(info.message || '');
+    let why;
+    if (/API key not valid|keyInvalid|API_KEY_INVALID|badRequest/i.test(reason + msg) && key) why = 'chave inválida (confira se foi colada inteira)';
+    else if (/accessNotConfigured|SERVICE_DISABLED|has not been used|is disabled/i.test(reason + msg)) why = 'Books API não ativada neste projeto';
+    else if (/referer|API_KEY_HTTP_REFERRER|API_KEY_SERVICE_BLOCKED|blocked/i.test(reason + msg)) why = 'chave com restrição que bloqueia o app';
+    else if (r.status === 429 || /quota|rateLimit|dailyLimit/i.test(reason + msg)) { gbLimited = true; why = key ? 'limite de consultas da sua chave' : 'limite de consultas (sem chave)'; }
+    else why = `erro ${r.status}` + (reason && reason !== String(r.status) ? ` (${reason})` : '');
+    const err = new Error('limit'); err.why = why; throw err;
+  }
   return ((await r.json()).items || []).map(it => it.volumeInfo || {}).filter(v => v.title).map(v => {
     const img = safeImg(v.imageLinks && (v.imageLinks.thumbnail || v.imageLinks.smallThumbnail));
     return { title: v.subtitle && v.title.length < 40 ? `${v.title}: ${v.subtitle}` : v.title, authors: v.authors || [], pages: v.pageCount || 0, coverUrl: img, thumb: img, genre: guessGenre(v.categories), lang: v.language || '' };
@@ -248,7 +259,7 @@ async function lookup(kind, value) {
 
 function srcNote() {
   const parts = Object.entries(srcStatus).map(([n, o]) => o.ok ? `${n} ✓ (${o.n})` : `${n} ✗ ${o.why}`);
-  const tip = srcStatus['Google Livros'] && !srcStatus['Google Livros'].ok && gbLimited ? ' Para o Google funcionar sempre, cadastre sua chave em Progresso → Busca de livros.' : '';
+  const tip = srcStatus['Google Livros'] && !srcStatus['Google Livros'].ok && !gbKey() ? ' Nenhuma chave do Google cadastrada neste aparelho: cole a sua em Progresso → Busca de livros.' : '';
   return el('p', { class: 'meta srcnote' }, (parts.length ? 'Fontes: ' + parts.join(' · ') + '.' : '') + tip);
 }
 async function runSearch(kind, value, autoPick = false) {

@@ -135,6 +135,11 @@ function searchBooks() {
   if (!q) return note('Digite um título primeiro.');
   runSearch('text', q);
 }
+function searchAuthor() {
+  const a = form.elements.author.value.trim() || form.elements.title.value.trim();
+  if (!a) return note('Digite o nome do autor no campo Autor (ou no Título) primeiro.');
+  runSearch('author', a);
+}
 function searchIsbn() {
   const isbn = $('#isbn').value.replace(/[^0-9Xx]/g, '');
   if (isbn.length !== 10 && isbn.length !== 13) return note('ISBN inválido: use 10 ou 13 dígitos.');
@@ -218,13 +223,13 @@ function cleanQuery(v) {
     .replace(/\b(capa dura|capa comum|box|kit|livro|edi[cç][aã]o)\b/gi, ' ')
     .replace(/\s+/g, ' ').trim();
 }
-async function textSearch(value) {
+async function textSearch(value, deep = false) {
   const q = encodeURIComponent(value);
   const okv = r => (r.status === 'fulfilled' ? r.value : null);
   let anyOk = false;
   const run = async (fns) => { const rs = await Promise.allSettled(fns); anyOk = anyOk || rs.some(r => r.status === 'fulfilled'); return rs.flatMap(r => okv(r) || []); };
   const gb = o => track(o.lang ? 'Google (só PT)' : 'Google (todos)', searchGoogleBooks(value, o));
-  const docs = await run([gb({ lang: 'pt', max: 40 }), gb({ lang: 'pt', max: 40, start: 40 }), gb({ max: 40 })]);
+  const docs = await run([gb({ lang: 'pt', max: 40 }), gb({ lang: 'pt', max: 40, start: 40 }), gb({ max: 40 })].concat(deep ? [gb({ lang: 'pt', max: 40, start: 80 }), gb({ max: 40, start: 40 })] : []));
   if (!anyOk) throw new Error('offline');
   return docs;
 }
@@ -238,6 +243,10 @@ async function lookup(kind, value) {
     if (failed === 2) throw new Error('offline');
     return docs;
   }
+  if (kind === 'author') {
+    const docs = await textSearch(`inauthor:"${value.replace(/"/g, '')}"`, true);
+    return rankDocs(docs);
+  }
   // Texto: português primeiro; se não achar, tenta de novo sem marcas de edição e, por fim, só com as primeiras palavras.
   const tries = [value, cleanQuery(value), cleanQuery(value).split(' ').slice(0, 4).join(' ')].filter((t, i, a) => t && a.indexOf(t) === i);
   let docs = [];
@@ -245,10 +254,13 @@ async function lookup(kind, value) {
     docs = await textSearch(t);
     if (docs.length) break;
   }
+  return rankDocs(docs);
+}
+function rankDocs(docs) {
   const seen = new Set();
   const isPt = d => d.lang === 'pt' || /^pt/.test(d.lang || '');
   return docs.filter(d => { const k = norm1(d.title) + '|' + norm1(d.authors[0]); if (seen.has(k)) return false; seen.add(k); return true; })
-    .sort((a, b) => (isBr(b) - isBr(a)) || (isPt(b) - isPt(a))).slice(0, 80);
+    .sort((a, b) => (isBr(b) - isBr(a)) || (isPt(b) - isPt(a))).slice(0, 120);
 }
 
 function srcNote() {
@@ -672,7 +684,7 @@ function daysCard() {
     rows.length > shown.length ? el('p', { class: 'meta', style: 'margin:8px 0 0' }, `Mostrando os ${shown.length} mais recentes de ${rows.length}.`) : null);
 }
 
-const APP_VERSION = 'v17';
+const APP_VERSION = 'v18';
 function searchCard() {
   const inp = el('input', { type: 'text', value: gbKey(), placeholder: 'Cole aqui (opcional)', autocomplete: 'off', spellcheck: false, ariaLabel: 'Chave da API do Google Livros' });
   inp.addEventListener('change', () => { try { const v = inp.value.trim(); if (v) localStorage.setItem('leituras.gbkey', v); else localStorage.removeItem('leituras.gbkey'); } catch (e) { /* ok */ } });
@@ -780,6 +792,7 @@ $('#photo').onchange = async e => {
 };
 $('#btn-nocover').onclick = () => { pickedCover = null; pickedCoverUrl = null; paintCover(); };
 $('#btn-search').onclick = searchBooks;
+$('#btn-author').onclick = searchAuthor;
 $('#btn-isbn').onclick = searchIsbn;
 $('#btn-scan').onclick = startScan;
 $('#btn-stopscan').onclick = stopScan;

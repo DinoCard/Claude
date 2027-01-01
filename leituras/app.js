@@ -668,12 +668,13 @@ function daysCard() {
     rows.length > shown.length ? el('p', { class: 'meta', style: 'margin:8px 0 0' }, `Mostrando os ${shown.length} mais recentes de ${rows.length}.`) : null);
 }
 
+const APP_VERSION = 'v14';
 function searchCard() {
   const inp = el('input', { type: 'text', value: gbKey(), placeholder: 'Cole aqui (opcional)', autocomplete: 'off', spellcheck: false, ariaLabel: 'Chave da API do Google Livros' });
   inp.addEventListener('change', () => { try { const v = inp.value.trim(); if (v) localStorage.setItem('leituras.gbkey', v); else localStorage.removeItem('leituras.gbkey'); } catch (e) { /* ok */ } });
   return el('div', { class: 'card' }, el('h2', {}, '🔎 Busca de livros'),
     el('p', { class: 'meta' }, 'A busca consulta Open Library, BrasilAPI (por ISBN) e Google Livros. O Google limita consultas sem chave; com uma chave gratuita sua a busca fica estável. A chave fica só neste aparelho e não entra no backup.'),
-    inp);
+    inp, el('p', { class: 'meta', style: 'margin:10px 0 0;font-size:.72rem' }, 'Versão do app: ' + APP_VERSION));
 }
 const stat = (emo, n, label, i = 0) => {
   const d = el('div', { class: 'stat' }, el('div', { class: 'emo' }, emo), el('b', {}, String(n)), el('span', {}, label));

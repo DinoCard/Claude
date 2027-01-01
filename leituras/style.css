@@ -35,3 +35,8 @@ dialog .row{display:flex;gap:10px}dialog .row label{flex:1}
 .chart div{flex:1;text-align:center;font-size:.7rem;color:var(--muted);display:flex;flex-direction:column;justify-content:flex-end;height:100%}
 .chart i{display:block;background:var(--accent);border-radius:4px 4px 0 0;min-height:2px}
 .notes{white-space:pre-wrap;font-size:.9rem;margin-top:8px;color:var(--muted)}
+.card.queued .head{align-items:center}
+.pos{flex:none;width:32px;height:32px;border-radius:50%;background:var(--line);display:flex;align-items:center;justify-content:center;font-weight:700}
+.pos.next{background:var(--accent2);color:#fff}
+.card.queued .head>div:nth-child(2){flex:1}
+button:disabled{opacity:.35;cursor:default}

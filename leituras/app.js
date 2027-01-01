@@ -33,6 +33,16 @@ const pct = b => (b.totalPages > 0 ? Math.min(100, Math.round((b.currentPage / b
 const stars = n => '★'.repeat(n || 0) + '☆'.repeat(5 - (n || 0));
 const fmtDate = d => (d ? d.split('-').reverse().join('/') : '');
 
+const queue = () => state.books.filter(b => b.status === 'want')
+  .sort((a, b) => (a.order ?? 1e9) - (b.order ?? 1e9) || (a.addedAt || '').localeCompare(b.addedAt || ''));
+const normalizeQueue = () => queue().forEach((b, i) => { b.order = i; });
+function moveInQueue(b, to) {
+  const q = queue().filter(x => x !== b);
+  q.splice(Math.max(0, Math.min(q.length, to)), 0, b);
+  q.forEach((x, i) => { x.order = i; });
+  save(); render();
+}
+
 function logPages(bookId, pages) {
   if (pages > 0) state.log.push({ id: uid(), bookId, date: today(), pages });
 }
@@ -59,10 +69,10 @@ function render() {
   const v = $('#view');
   v.replaceChildren();
   if (tab === 'stats') return v.append(...renderStats());
-  const list = state.books.filter(b => b.status === tab)
+  const list = tab === 'want' ? queue() : state.books.filter(b => b.status === tab)
     .sort((a, b) => (b.finishedAt || b.startedAt || b.addedAt || '').localeCompare(a.finishedAt || a.startedAt || a.addedAt || ''));
   if (!list.length) {
-    const msg = { reading: 'Nenhum livro em andamento.', want: 'Sua lista de desejos está vazia.', done: 'Você ainda não terminou nenhum livro.' }[tab];
+    const msg = { reading: 'Nenhum livro em andamento.', want: 'Sua fila de leitura está vazia.', done: 'Você ainda não terminou nenhum livro.' }[tab];
     return v.append(el('p', { class: 'empty' }, msg + ' Toque em “+ Novo livro”.'));
   }
   v.append(...list.map(card));
@@ -71,7 +81,8 @@ function render() {
 function card(b) {
   const c = el('div', { class: 'card' });
   const title = el('div', {}, el('h3', {}, b.title), b.author ? el('div', { class: 'author' }, b.author) : null);
-  c.append(el('div', { class: 'head' }, title, el('button', { onclick: () => openDialog(b.id) }, 'Editar')));
+  const head = el('div', { class: 'head' }, title, el('button', { onclick: () => openDialog(b.id) }, 'Editar'));
+  c.append(head);
 
   if (b.status === 'reading') {
     c.append(el('div', { class: 'bar' }, Object.assign(el('i'), { style: `width:${pct(b)}%` })));
@@ -82,8 +93,15 @@ function card(b) {
       el('button', { class: 'primary', onclick: () => setProgress(b, Number(inp.value)) }, 'Salvar'),
       el('button', { onclick: () => { finish(b); save(); render(); } }, 'Terminei ✓')));
   } else if (b.status === 'want') {
-    c.append(el('div', { class: 'meta' }, b.totalPages ? `${b.totalPages} páginas` : ''));
-    c.append(el('div', { class: 'progress-row' }, el('button', { class: 'primary', onclick: () => { b.status = 'reading'; b.startedAt = today(); save(); tab = 'reading'; render(); } }, 'Começar a ler')));
+    const q = queue(), pos = q.indexOf(b);
+    c.classList.add('queued');
+    head.prepend(el('div', { class: 'pos' + (pos === 0 ? ' next' : '') }, String(pos + 1)));
+    c.append(el('div', { class: 'meta' }, (pos === 0 ? 'Próxima leitura' : `${pos + 1}º na fila`) + (b.totalPages ? ` · ${b.totalPages} páginas` : '')));
+    c.append(el('div', { class: 'progress-row' },
+      el('button', { disabled: pos === 0, ariaLabel: 'Subir', onclick: () => moveInQueue(b, pos - 1) }, '▲'),
+      el('button', { disabled: pos === q.length - 1, ariaLabel: 'Descer', onclick: () => moveInQueue(b, pos + 1) }, '▼'),
+      pos > 1 ? el('button', { onclick: () => moveInQueue(b, 0) }, 'Para o topo') : null,
+      el('button', { class: 'primary', onclick: () => { b.status = 'reading'; b.startedAt = today(); normalizeQueue(); save(); tab = 'reading'; render(); } }, 'Começar a ler')));
   } else {
     c.append(el('div', { class: 'stars' }, stars(b.rating)));
     c.append(el('div', { class: 'meta' }, `${b.totalPages ? b.totalPages + ' páginas · ' : ''}terminado em ${fmtDate(b.finishedAt)}`));
@@ -174,21 +192,24 @@ form.addEventListener('submit', () => {
   if (!data.title) return;
   let b = editingId && state.books.find(x => x.id === editingId);
   if (!b) { b = { id: uid(), currentPage: 0, addedAt: today() }; state.books.push(b); }
+  const wasWant = b.status === 'want';
   Object.assign(b, data);
+  if (b.status === 'want' && !wasWant) b.order = 1e9;
   if (b.status === 'reading' && !b.startedAt) b.startedAt = today();
   if (b.status === 'done') finish(b);
   else { b.finishedAt = null; if (b.totalPages && b.currentPage > b.totalPages) b.currentPage = b.totalPages; }
-  save(); tab = b.status; render();
+  normalizeQueue(); save(); tab = b.status; render();
 });
 $('#btn-cancel').onclick = () => dlg.close();
 $('#btn-delete').onclick = () => {
   if (!confirm('Excluir este livro e seu histórico?')) return;
   state.books = state.books.filter(x => x.id !== editingId);
   state.log = state.log.filter(l => l.bookId !== editingId);
-  save(); dlg.close(); render();
+  normalizeQueue(); save(); dlg.close(); render();
 };
 $('#btn-add').onclick = () => openDialog();
 $('#tabs').addEventListener('click', e => { const t = e.target.dataset.tab; if (t) { tab = t; render(); } });
 
+normalizeQueue();
 render();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js');

@@ -171,52 +171,89 @@ async function searchOpenLibrary(qs, limit = 6) {
     coverId: d.cover_i || null, thumb: d.cover_i ? coverUrl(d.cover_i, 'S') : null
   }));
 }
-const safeImg = u => { u = String(u || '').replace(/^http:/, 'https:'); return /^https:\/\/books\.google\.[a-z.]+\//.test(u) ? u : null; };
+const safeImg = u => {
+  u = String(u || '').replace(/^http:/, 'https:');
+  if (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(u) && u.length < 60000) return u;
+  return /^https:\/\/[^\s"'<>]+$/.test(u) ? u : null;
+};
+const gbKey = () => { try { return localStorage.getItem('leituras.gbkey') || ''; } catch (e) { return ''; } };
+let gbLimited = false; // o Google Livros recusou por limite de consultas
 async function searchGoogleBooks(q, { lang = '', max = 6 } = {}) {
-  const r = await fetch(`https://www.googleapis.com/books/v1/volumes?maxResults=${max}&printType=books${lang ? '&langRestrict=' + lang : ''}&q=` + encodeURIComponent(q));
+  const key = gbKey();
+  const r = await fetch(`https://www.googleapis.com/books/v1/volumes?maxResults=${max}&printType=books${lang ? '&langRestrict=' + lang : ''}${key ? '&key=' + encodeURIComponent(key) : ''}&q=` + encodeURIComponent(q));
+  if (r.status === 429 || r.status === 403) { gbLimited = true; throw new Error('limit'); }
   if (!r.ok) throw new Error(r.status);
   return ((await r.json()).items || []).map(it => it.volumeInfo || {}).filter(v => v.title).map(v => {
     const img = safeImg(v.imageLinks && (v.imageLinks.thumbnail || v.imageLinks.smallThumbnail));
     return { title: v.subtitle && v.title.length < 40 ? `${v.title}: ${v.subtitle}` : v.title, authors: v.authors || [], pages: v.pageCount || 0, coverUrl: img, thumb: img };
   });
 }
+// BrasilAPI: junta CBL, Mercado Editorial, Open Library e Google Livros; só aceita ISBN.
+async function searchBrasilApi(isbn) {
+  const r = await fetch('https://brasilapi.com.br/api/isbn/v1/' + isbn);
+  if (r.status === 404) return [];
+  if (!r.ok) throw new Error(r.status);
+  const v = await r.json();
+  if (!v || !v.title) return [];
+  const img = safeImg(v.cover_url);
+  return [{ title: v.subtitle && v.title.length < 40 ? `${v.title}: ${v.subtitle}` : v.title, authors: Array.isArray(v.authors) ? v.authors : [], pages: Number(v.page_count) || 0, coverUrl: img, thumb: img }];
+}
 const norm1 = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+// Tira marcas de edição ("edição especial", "capa dura", "box"…) que atrapalham a busca.
+function cleanQuery(v) {
+  return v.replace(/[(\[][^)\]]*[)\]]/g, ' ')
+    .replace(/\b(edi[cç][aã]o|edi[cç][oõ]es)\s+(especial|comemorativa|de luxo|colecionador|limitada|definitiva|de bolso|ilustrada|revista|ampliada|exclusiva|numerada)\b/gi, ' ')
+    .replace(/\b(collector'?s?|special|deluxe|limited|anniversary)\s+edition\b/gi, ' ')
+    .replace(/\b(capa dura|capa comum|box|kit|livro|edi[cç][aã]o)\b/gi, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+async function textSearch(value) {
+  const q = encodeURIComponent(value);
+  const okv = r => (r.status === 'fulfilled' ? r.value : null);
+  let anyOk = false;
+  const run = async (fns) => { const rs = await Promise.allSettled(fns); anyOk = anyOk || rs.some(r => r.status === 'fulfilled'); return rs.flatMap(r => okv(r) || []); };
+  let docs = await run([searchGoogleBooks(value, { lang: 'pt', max: 20 }), searchOpenLibrary(`q=${q}&language=por`, 20)]);
+  if (docs.length < 8) docs = docs.concat(await run([searchGoogleBooks(value, { max: 20 }), searchOpenLibrary(`q=${q}`, 20)]));
+  if (!anyOk) throw new Error('offline');
+  return docs;
+}
 async function lookup(kind, value) {
   if (kind === 'isbn') {
     let docs = [], failed = 0;
-    try { docs = await searchOpenLibrary('isbn=' + value); } catch (e) { failed++; }
-    if (!docs.length) { try { docs = await searchGoogleBooks('isbn:' + value); } catch (e) { failed++; } }
-    if (!docs.length && failed === 2) throw new Error('offline');
+    for (const fn of [searchOpenLibrary.bind(null, 'isbn=' + value), searchBrasilApi.bind(null, value), searchGoogleBooks.bind(null, 'isbn:' + value)]) {
+      try { docs = await fn(); } catch (e) { failed++; }
+      if (docs.length) return docs;
+    }
+    if (failed === 3) throw new Error('offline');
     return docs;
   }
-  // Busca por texto: português primeiro (Google Livros + Open Library em paralelo), depois qualquer idioma.
-  const q = encodeURIComponent(value);
-  const okv = r => (r.status === 'fulfilled' ? r.value : null);
-  let rs = await Promise.allSettled([searchGoogleBooks(value, { lang: 'pt', max: 20 }), searchOpenLibrary(`q=${q}&language=por`, 20)]);
-  let docs = rs.flatMap(r => okv(r) || []);
-  let anyOk = rs.some(r => r.status === 'fulfilled');
-  if (docs.length < 8) {
-    rs = await Promise.allSettled([searchGoogleBooks(value, { max: 20 }), searchOpenLibrary(`q=${q}`, 20)]);
-    docs = docs.concat(rs.flatMap(r => okv(r) || []));
-    anyOk = anyOk || rs.some(r => r.status === 'fulfilled');
+  // Texto: português primeiro; se não achar, tenta de novo sem marcas de edição e, por fim, só com as primeiras palavras.
+  const tries = [value, cleanQuery(value), cleanQuery(value).split(' ').slice(0, 4).join(' ')].filter((t, i, a) => t && a.indexOf(t) === i);
+  let docs = [];
+  for (const t of tries) {
+    docs = await textSearch(t);
+    if (docs.length) break;
   }
-  if (!anyOk) throw new Error('offline');
   const seen = new Set();
   return docs.filter(d => { const k = norm1(d.title) + '|' + norm1(d.authors[0]); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 20);
 }
 
 async function runSearch(kind, value, autoPick = false) {
   const box = $('#results');
+  gbLimited = false;
   box.replaceChildren(el('p', { class: 'meta' }, 'Buscando…'));
   try {
     const docs = await lookup(kind, value);
-    if (!docs.length) { box.replaceChildren(el('p', { class: 'meta' }, 'Nada encontrado nas bases consultadas. Preencha os dados manualmente.')); return; }
+    if (!docs.length) {
+      box.replaceChildren(el('p', { class: 'meta' }, (gbLimited ? 'O Google Livros atingiu o limite gratuito de consultas agora (ele é compartilhado). ' : '') + 'Nada encontrado nas bases consultadas — edições especiais muitas vezes não estão nelas. Preencha à mão e use “Foto da capa” para cadastrar a sua edição.'));
+      return;
+    }
     const btns = docs.map(d => el('button', {
       type: 'button', class: 'result', onclick: () => {
         form.elements.title.value = d.title || form.elements.title.value;
         form.elements.author.value = d.authors[0] || form.elements.author.value;
         if (d.pages) form.elements.totalPages.value = d.pages;
-        pickedCover = d.coverId || null; pickedCoverUrl = d.coverUrl || null;
+        pickedCover = d.coverId || null; pickedCoverUrl = d.coverUrl || null; paintCover();
         box.replaceChildren(el('p', { class: 'meta' }, (pickedCover || pickedCoverUrl) ? '✓ Dados e capa selecionados.' : '✓ Dados selecionados (sem capa disponível).'));
       }
     }, d.thumb ? el('img', { src: d.thumb, alt: '', loading: 'lazy' }) : el('span', { class: 'nocover' }, '📕'),
@@ -418,7 +455,7 @@ function renderView() {
   const v = $('#view');
   v.replaceChildren();
   v.classList.toggle('enter', lastTab !== tab); lastTab = tab;
-  if (tab === 'stats') { v.append(...renderStats()); return; }
+  if (tab === 'stats') { v.append(...renderStats().filter(Boolean)); return; }
   const list = tab === 'want' ? queue() : state.books.filter(b => b.status === tab)
     .sort((a, b) => (b.finishedAt || b.startedAt || b.addedAt || '').localeCompare(a.finishedAt || a.startedAt || a.addedAt || ''));
   if (!list.length) {
@@ -507,6 +544,7 @@ function renderStats() {
         el('div', { class: 'col' }, Object.assign(el('i', { class: x.pages ? '' : 'zero' }), { style: `height:${x.pages ? Math.max(8, (x.pages / max) * 100) : 5}%` })),
         x.label)))),
     reminderCard(),
+    HOSTED ? null : searchCard(),
     el('div', { class: 'card' }, el('h2', {}, '💾 Backup'),
       el('p', { class: 'meta' }, HOSTED ? 'Seus dados ficam salvos na sua conta. Exportar é opcional.' : 'Seus dados ficam só neste aparelho. Exporte de vez em quando.'),
       el('div', { class: 'btn-row' },
@@ -514,6 +552,13 @@ function renderStats() {
         el('button', { onclick: () => $('#file').click() }, 'Importar JSON'),
         el('input', { id: 'file', type: 'file', accept: 'application/json', hidden: true, onchange: importData })))
   ];
+}
+function searchCard() {
+  const inp = el('input', { type: 'text', value: gbKey(), placeholder: 'Cole aqui (opcional)', autocomplete: 'off', spellcheck: false, ariaLabel: 'Chave da API do Google Livros' });
+  inp.addEventListener('change', () => { try { const v = inp.value.trim(); if (v) localStorage.setItem('leituras.gbkey', v); else localStorage.removeItem('leituras.gbkey'); } catch (e) { /* ok */ } });
+  return el('div', { class: 'card' }, el('h2', {}, '🔎 Busca de livros'),
+    el('p', { class: 'meta' }, 'A busca consulta Open Library, BrasilAPI (por ISBN) e Google Livros. O Google limita consultas sem chave; com uma chave gratuita sua a busca fica estável. A chave fica só neste aparelho e não entra no backup.'),
+    inp);
 }
 const stat = (emo, n, label, i = 0) => {
   const d = el('div', { class: 'stat' }, el('div', { class: 'emo' }, emo), el('b', {}, String(n)), el('span', {}, label));
@@ -547,7 +592,30 @@ function openDialog(id) {
   $('#btn-delete').style.display = id ? '' : 'none';
   for (const k of ['title', 'author', 'totalPages', 'status', 'rating', 'notes']) form.elements[k].value = b[k] ?? '';
   paintStars(Number(b.rating) || 0);
+  paintCover();
   dlg.showModal();
+}
+function coverPreviewSrc() {
+  return pickedCoverUrl ? safeImg(pickedCoverUrl) : pickedCover ? coverUrl(pickedCover, 'S') : null;
+}
+function paintCover() {
+  const src = coverPreviewSrc();
+  $('#cover-prev').replaceChildren(src ? el('img', { src, alt: 'Capa atual', class: 'cover sm' }) : el('span', { class: 'meta' }, 'Sem capa'));
+  $('#btn-nocover').hidden = !src;
+}
+function photoToCover(file) {
+  return new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const W = 160, H = 240, c = document.createElement('canvas');
+      c.width = W; c.height = H;
+      const r = Math.max(W / img.width, H / img.height), w = img.width * r, h = img.height * r;
+      c.getContext('2d').drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+      URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.7));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('img')); };
+    img.src = url;
+  });
 }
 function paintStars(n) {
   form.elements.rating.value = n || '';
@@ -574,6 +642,14 @@ form.addEventListener('submit', () => {
   else { b.finishedAt = null; if (b.totalPages && b.currentPage > b.totalPages) b.currentPage = b.totalPages; }
   normalizeQueue(); save(); tab = b.status; render();
 });
+$('#btn-photo').onclick = () => $('#photo').click();
+$('#photo').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try { pickedCoverUrl = await photoToCover(f); pickedCover = null; paintCover(); }
+  catch (err) { ask('Não consegui ler essa imagem.', { confirm: false }); }
+};
+$('#btn-nocover').onclick = () => { pickedCover = null; pickedCoverUrl = null; paintCover(); };
 $('#btn-search').onclick = searchBooks;
 $('#btn-isbn').onclick = searchIsbn;
 $('#btn-scan').onclick = startScan;

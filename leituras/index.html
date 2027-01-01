@@ -46,6 +46,14 @@
     </div>
     <button type="button" id="btn-search" data-net>🔍 Buscar capa e dados pelo título</button>
     <div id="results" data-net></div>
+    <div class="coverrow" data-net>
+      <span id="cover-prev"></span>
+      <div class="btn-row" style="margin:0">
+        <button type="button" id="btn-photo">📷 Foto da capa</button>
+        <button type="button" id="btn-nocover" class="ghost" hidden>Remover capa</button>
+        <input id="photo" type="file" accept="image/*" hidden>
+      </div>
+    </div>
     <label>Título <input id="f-title" name="title" required maxlength="200" autocomplete="off"></label>
     <label>Autor <input id="f-author" name="author" maxlength="200" autocomplete="off"></label>
     <div class="two">

@@ -180,3 +180,5 @@ dialog[open]{animation:sheet .32s cubic-bezier(.2,.8,.2,1)}
 #form .actions{position:sticky;bottom:0;margin:18px -20px 0;padding:12px 20px calc(12px + var(--safe-b));background:var(--surface);border-top:1px solid var(--line);z-index:2}
 #form textarea{min-height:76px}
 #results{max-height:320px;overflow-y:auto;overscroll-behavior:contain}
+.coverrow{display:flex;gap:12px;align-items:center;margin-top:12px}
+#cover-prev .cover{display:block}

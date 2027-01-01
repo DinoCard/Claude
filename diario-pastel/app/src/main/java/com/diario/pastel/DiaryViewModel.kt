@@ -41,4 +41,18 @@ class DiaryViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /** Salva todos os registros (e fotos) num .zip. Devolve quantos registros foram salvos. */
+    suspend fun exportBackup(uri: android.net.Uri): Int = withContext(Dispatchers.IO) {
+        com.diario.pastel.data.Backup.export(getApplication(), uri, dao.snapshot())
+    }
+
+    /** Lê um .zip de backup e soma ao diário, sem duplicar o que já existe. Devolve quantos entraram. */
+    suspend fun importBackup(uri: android.net.Uri): Int = withContext(Dispatchers.IO) {
+        val existing = dao.snapshot().map { it.createdAt to it.content }.toSet()
+        val fresh = com.diario.pastel.data.Backup.read(getApplication(), uri)
+            .filter { (it.createdAt to it.content) !in existing }
+        fresh.forEach { dao.upsert(it) }
+        fresh.size
+    }
 }

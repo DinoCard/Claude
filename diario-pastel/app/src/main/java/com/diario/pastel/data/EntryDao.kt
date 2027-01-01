@@ -15,6 +15,9 @@ interface EntryDao {
     @Query("SELECT * FROM entries WHERE id = :id")
     suspend fun get(id: Long): DiaryEntry?
 
+    @Query("SELECT * FROM entries")
+    suspend fun snapshot(): List<DiaryEntry>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entry: DiaryEntry): Long
 

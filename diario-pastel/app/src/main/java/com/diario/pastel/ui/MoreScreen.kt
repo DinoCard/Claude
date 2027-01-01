@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -24,7 +25,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Fingerprint
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.rounded.Photo
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,15 +65,41 @@ fun MoreScreen(vm: DiaryViewModel, onBack: () -> Unit, onGallery: () -> Unit, on
     val context = LocalContext.current
     val available = remember { canAuthenticate(context) }
     var lock by remember { mutableStateOf(AppSettings.lockEnabled(context)) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun toast(m: String) = android.widget.Toast.makeText(context, m, android.widget.Toast.LENGTH_LONG).show()
+    val exporter = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        if (uri != null) scope.launch {
+            runCatching { vm.exportBackup(uri) }
+                .onSuccess { toast("Backup salvo: $it registros") }
+                .onFailure { toast("Não consegui salvar o backup") }
+        }
+    }
+    val importer = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) scope.launch {
+            runCatching { vm.importBackup(uri) }
+                .onSuccess { toast(if (it == 0) "Nada novo para importar" else "$it registros importados") }
+                .onFailure { toast("Arquivo de backup inválido") }
+        }
+    }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar") }
             Text("Mais", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink)
         }
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(16.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             MoreRow(Icons.Rounded.Photo, "Galeria de fotos", "Todas as imagens dos seus registros", onGallery)
             MoreRow(Icons.Rounded.BarChart, "Estatísticas", "Sequência, humores e palavras", onStats)
+            MoreRow(Icons.Rounded.CloudUpload, "Fazer backup", "Salva registros e fotos em um arquivo .zip") {
+                exporter.launch("meu-diario-backup-${java.time.LocalDate.now()}.zip")
+            }
+            MoreRow(Icons.Rounded.CloudDownload, "Restaurar backup", "Importa um .zip salvo antes, sem duplicar") {
+                importer.launch(arrayOf("application/zip", "application/octet-stream"))
+            }
             Surface(shape = RoundedCornerShape(22.dp), color = Color.White.copy(alpha = .82f), border = BorderStroke(1.dp, Color.White)) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconBubble(Icons.Rounded.Fingerprint)

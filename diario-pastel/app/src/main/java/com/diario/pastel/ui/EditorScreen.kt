@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -249,14 +251,26 @@ fun EditorScreen(entryId: Long, vm: DiaryViewModel, onClose: () -> Unit, startDa
                                 else -> Arrangement.Top
                             },
                         ) {
+                            val bringIntoView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+                            var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+                            val imeUp = androidx.compose.foundation.layout.WindowInsets.isImeVisible
+                            val lineH = with(androidx.compose.ui.platform.LocalDensity.current) { (state.fontSize * 1.55f).sp.toPx() }
+                            androidx.compose.runtime.LaunchedEffect(state.text.selection, state.text.text, layout, imeUp) {
+                                val l = layout ?: return@LaunchedEffect
+                                val pos = state.text.selection.end.coerceIn(0, l.layoutInput.text.length)
+                                val r = l.getCursorRect(pos)
+                                bringIntoView.bringIntoView(androidx.compose.ui.geometry.Rect(r.left, r.top - lineH * .5f, r.right + 1f, r.bottom + lineH * 1.5f))
+                            }
                             BasicTextField(
                                 value = state.text,
+                                onTextLayout = { layout = it },
                                 onValueChange = { state.text = continueList(state.text, it) },
                                 textStyle = style,
                                 cursorBrush = SolidColor(color),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .focusRequester(focusRequester)
+                                    .bringIntoViewRequester(bringIntoView)
                                     .onFocusChanged { if (it.isFocused) selectedItem = null },
                                 decorationBox = { inner ->
                                     Box(Modifier.fillMaxWidth()) {

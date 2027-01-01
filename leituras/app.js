@@ -164,11 +164,11 @@ async function startScan() {
 
 // Busca em duas fontes: Open Library primeiro, Google Livros como reserva (cobre melhor edições brasileiras).
 async function searchOpenLibrary(qs, limit = 6) {
-  const r = await fetch(`https://openlibrary.org/search.json?limit=${limit}&fields=title,author_name,cover_i,number_of_pages_median,subject&` + qs);
+  const r = await fetch(`https://openlibrary.org/search.json?limit=${limit}&fields=title,author_name,cover_i,number_of_pages_median,subject,language&` + qs);
   if (!r.ok) throw new Error(r.status);
   return ((await r.json()).docs || []).map(d => ({
     title: d.title, authors: d.author_name || [], pages: d.number_of_pages_median || 0,
-    coverId: d.cover_i || null, thumb: d.cover_i ? coverUrl(d.cover_i, 'S') : null, genre: guessGenre((d.subject || []).slice(0, 12))
+    coverId: d.cover_i || null, thumb: d.cover_i ? coverUrl(d.cover_i, 'S') : null, genre: guessGenre((d.subject || []).slice(0, 12)), lang: (d.language || []).includes('por') ? 'pt' : (d.language || [])[0] || ''
   }));
 }
 const safeImg = u => {
@@ -184,14 +184,14 @@ function track(name, p) {
     e => { srcStatus[name] = { ok: false, why: e && e.message === 'limit' ? 'limite de consultas' : 'indisponível' }; });
   return p;
 }
-async function searchGoogleBooks(q, { lang = '', max = 6 } = {}) {
+async function searchGoogleBooks(q, { lang = '', max = 6, start = 0 } = {}) {
   const key = gbKey();
-  const r = await fetch(`https://www.googleapis.com/books/v1/volumes?maxResults=${max}&printType=books${lang ? '&langRestrict=' + lang : ''}${key ? '&key=' + encodeURIComponent(key) : ''}&q=` + encodeURIComponent(q));
+  const r = await fetch(`https://www.googleapis.com/books/v1/volumes?maxResults=${max}&startIndex=${start}&printType=books${lang ? '&langRestrict=' + lang : ''}${key ? '&key=' + encodeURIComponent(key) : ''}&q=` + encodeURIComponent(q));
   if (r.status === 429 || r.status === 403) { gbLimited = true; throw new Error('limit'); }
   if (!r.ok) throw new Error(r.status);
   return ((await r.json()).items || []).map(it => it.volumeInfo || {}).filter(v => v.title).map(v => {
     const img = safeImg(v.imageLinks && (v.imageLinks.thumbnail || v.imageLinks.smallThumbnail));
-    return { title: v.subtitle && v.title.length < 40 ? `${v.title}: ${v.subtitle}` : v.title, authors: v.authors || [], pages: v.pageCount || 0, coverUrl: img, thumb: img, genre: guessGenre(v.categories) };
+    return { title: v.subtitle && v.title.length < 40 ? `${v.title}: ${v.subtitle}` : v.title, authors: v.authors || [], pages: v.pageCount || 0, coverUrl: img, thumb: img, genre: guessGenre(v.categories), lang: v.language || '' };
   });
 }
 // BrasilAPI: junta CBL, Mercado Editorial, Open Library e Google Livros; só aceita ISBN.
@@ -219,8 +219,7 @@ async function textSearch(value) {
   let anyOk = false;
   const run = async (fns) => { const rs = await Promise.allSettled(fns); anyOk = anyOk || rs.some(r => r.status === 'fulfilled'); return rs.flatMap(r => okv(r) || []); };
   const gb = o => track('Google Livros', searchGoogleBooks(value, o)), ol = (qs) => track('Open Library', searchOpenLibrary(qs, 40));
-  let docs = await run([gb({ lang: 'pt', max: 40 }), ol(`q=${q}&language=por`), ol(`title=${q}&language=por`)]);
-  if (docs.length < 12) docs = docs.concat(await run([gb({ max: 40 }), ol(`q=${q}`), ol(`title=${q}`)]));
+  const docs = await run([gb({ lang: 'pt', max: 40 }), gb({ lang: 'pt', max: 40, start: 40 }), gb({ max: 40 }), ol(`q=${q}&language=por`), ol(`title=${q}&language=por`), ol(`q=${q}`)]);
   if (!anyOk) throw new Error('offline');
   return docs;
 }
@@ -242,7 +241,9 @@ async function lookup(kind, value) {
     if (docs.length) break;
   }
   const seen = new Set();
-  return docs.filter(d => { const k = norm1(d.title) + '|' + norm1(d.authors[0]); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 40);
+  const isPt = d => d.lang === 'pt' || /^pt/.test(d.lang || '');
+  return docs.filter(d => { const k = norm1(d.title) + '|' + norm1(d.authors[0]); if (seen.has(k)) return false; seen.add(k); return true; })
+    .sort((a, b) => isPt(b) - isPt(a)).slice(0, 60);
 }
 
 function srcNote() {
@@ -270,7 +271,7 @@ async function runSearch(kind, value, autoPick = false) {
         box.replaceChildren(el('p', { class: 'meta' }, (pickedCover || pickedCoverUrl) ? '✓ Dados e capa selecionados.' : '✓ Dados selecionados (sem capa disponível).'));
       }
     }, d.thumb ? el('img', { src: d.thumb, alt: '', loading: 'lazy' }) : el('span', { class: 'nocover' }, '📕'),
-      el('span', {}, el('b', {}, d.title), el('br'), d.authors.slice(0, 2).join(', ') + (d.pages ? ` · ${d.pages} págs` : ''))));
+      el('span', {}, el('b', {}, d.title), el('br'), d.authors.slice(0, 2).join(', ') + (d.pages ? ` · ${d.pages} págs` : '') + (d.lang ? ` · ${d.lang.slice(0, 2).toUpperCase()}` : ''))));
     box.replaceChildren(...(btns.length > 1 ? [el('p', { class: 'meta' }, `${btns.length} resultados — toque no certo`)] : []), ...btns, srcNote());
     if (autoPick && btns.length === 1) btns[0].click();
   } catch (e) {

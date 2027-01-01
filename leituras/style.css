@@ -210,3 +210,4 @@ dialog[open]{animation:sheet .32s cubic-bezier(.2,.8,.2,1)}
 .donut{margin:0 auto}
 .chip{display:block;width:100%;text-align:left;margin:0 0 8px;padding:9px 12px;border-radius:12px;font-size:.82rem;background:var(--surface-2);color:var(--primary);font-weight:600}
 #btn-author{width:100%;margin-top:8px;background:var(--primary-soft);color:var(--primary)}
+#btn-search,#btn-author{width:auto;margin:0;flex:none;background:var(--primary-soft);color:var(--primary);white-space:nowrap}

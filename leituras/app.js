@@ -131,13 +131,13 @@ let pickedCover = null, pickedCoverUrl = null;
 
 const note = t => $('#results').replaceChildren(el('p', { class: 'meta' }, t));
 function searchBooks() {
-  const q = [form.elements.title.value, form.elements.author.value].join(' ').trim();
+  const q = form.elements.title.value.trim();
   if (!q) return note('Digite um título primeiro.');
   runSearch('text', q);
 }
 function searchAuthor() {
-  const a = form.elements.author.value.trim() || form.elements.title.value.trim();
-  if (!a) return note('Digite o nome do autor no campo Autor (ou no Título) primeiro.');
+  const a = form.elements.author.value.trim();
+  if (!a) return note('Digite o nome do autor primeiro.');
   runSearch('author', a);
 }
 function searchIsbn() {
@@ -684,7 +684,7 @@ function daysCard() {
     rows.length > shown.length ? el('p', { class: 'meta', style: 'margin:8px 0 0' }, `Mostrando os ${shown.length} mais recentes de ${rows.length}.`) : null);
 }
 
-const APP_VERSION = 'v18';
+const APP_VERSION = 'v19';
 function searchCard() {
   const inp = el('input', { type: 'text', value: gbKey(), placeholder: 'Cole aqui (opcional)', autocomplete: 'off', spellcheck: false, ariaLabel: 'Chave da API do Google Livros' });
   inp.addEventListener('change', () => { try { const v = inp.value.trim(); if (v) localStorage.setItem('leituras.gbkey', v); else localStorage.removeItem('leituras.gbkey'); } catch (e) { /* ok */ } });
@@ -794,6 +794,7 @@ $('#btn-nocover').onclick = () => { pickedCover = null; pickedCoverUrl = null; p
 $('#btn-search').onclick = searchBooks;
 $('#btn-author').onclick = searchAuthor;
 $('#btn-isbn').onclick = searchIsbn;
+[['#f-title', searchBooks], ['#f-author', searchAuthor], ['#isbn', searchIsbn]].forEach(([sel, fn]) => $(sel).addEventListener('keydown', e => { if (e.key === 'Enter' && !HOSTED) { e.preventDefault(); fn(); } }));
 $('#btn-scan').onclick = startScan;
 $('#btn-stopscan').onclick = stopScan;
 dlg.addEventListener('close', stopScan);

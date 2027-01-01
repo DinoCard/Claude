@@ -33,9 +33,21 @@
 <dialog id="dlg">
   <form method="dialog" id="form">
     <h2 id="dlg-title">Novo livro</h2>
-    <label data-net>ISBN
+    <label>1. Título
       <span class="isbn-row">
-        <input id="isbn" inputmode="numeric" placeholder="978…" maxlength="17">
+        <input id="f-title" name="title" required maxlength="200" autocomplete="off" enterkeyhint="search">
+        <button type="button" id="btn-search" data-net>🔍 Buscar</button>
+      </span>
+    </label>
+    <label>2. Autor
+      <span class="isbn-row">
+        <input id="f-author" name="author" maxlength="200" autocomplete="off" enterkeyhint="search">
+        <button type="button" id="btn-author" data-net>🔍 Buscar</button>
+      </span>
+    </label>
+    <label data-net>3. ISBN
+      <span class="isbn-row">
+        <input id="isbn" inputmode="numeric" placeholder="978…" maxlength="17" enterkeyhint="search">
         <button type="button" id="btn-isbn">Buscar</button>
         <button type="button" id="btn-scan" aria-label="Escanear código de barras">📷</button>
       </span>
@@ -44,8 +56,6 @@
       <video id="video" playsinline muted></video>
       <button type="button" id="btn-stopscan">Fechar câmera</button>
     </div>
-    <button type="button" id="btn-search" data-net>🔍 Buscar capa e dados pelo título</button>
-    <button type="button" id="btn-author" data-net>👤 Buscar livros pelo autor (usa o campo Autor)</button>
     <div id="results" data-net></div>
     <div class="coverrow" data-net>
       <span id="cover-prev"></span>
@@ -55,8 +65,6 @@
         <input id="photo" type="file" accept="image/*" hidden>
       </div>
     </div>
-    <label>Título <input id="f-title" name="title" required maxlength="200" autocomplete="off"></label>
-    <label>Autor <input id="f-author" name="author" maxlength="200" autocomplete="off"></label>
     <div class="two">
       <label>Páginas <input id="f-totalPages" name="totalPages" type="number" min="0" inputmode="numeric"></label>
       <label>Status

@@ -29,33 +29,33 @@
 <dialog id="dlg">
   <form method="dialog" id="form">
     <h2 id="dlg-title">Novo livro</h2>
-    <label>Título <input name="title" required maxlength="200"></label>
-    <label>Autor <input name="author" maxlength="200"></label>
-    <label>ISBN
+    <label>Título <input id="f-title" name="title" required maxlength="200"></label>
+    <label>Autor <input id="f-author" name="author" maxlength="200"></label>
+    <label data-net>ISBN
       <span class="isbn-row">
         <input id="isbn" inputmode="numeric" placeholder="978…" maxlength="17">
         <button type="button" id="btn-isbn">Buscar</button>
         <button type="button" id="btn-scan" aria-label="Escanear código de barras">📷</button>
       </span>
     </label>
-    <div id="scan" hidden>
+    <div id="scan" hidden data-net>
       <video id="video" playsinline muted></video>
       <button type="button" id="btn-stopscan">Fechar câmera</button>
     </div>
-    <button type="button" id="btn-search">🔍 Buscar capa e dados (Open Library)</button>
-    <div id="results"></div>
+    <button type="button" id="btn-search" data-net>🔍 Buscar capa e dados (Open Library)</button>
+    <div id="results" data-net></div>
     <div class="row">
-      <label>Páginas <input name="totalPages" type="number" min="0" inputmode="numeric"></label>
+      <label>Páginas <input id="f-totalPages" name="totalPages" type="number" min="0" inputmode="numeric"></label>
       <label>Status
-        <select name="status">
+        <select id="f-status" name="status">
           <option value="want">Na fila</option>
           <option value="reading">Lendo</option>
           <option value="done">Lido</option>
         </select>
       </label>
     </div>
-    <label>Nota (0–5) <input name="rating" type="number" min="0" max="5" step="1" inputmode="numeric"></label>
-    <label>Anotações <textarea name="notes" rows="4"></textarea></label>
+    <label>Nota (0–5) <input id="f-rating" name="rating" type="number" min="0" max="5" step="1" inputmode="numeric"></label>
+    <label>Anotações <textarea id="f-notes" name="notes" rows="4"></textarea></label>
     <div class="actions">
       <button type="button" id="btn-delete" class="danger">Excluir</button>
       <span class="spacer"></span>
@@ -64,6 +64,16 @@
     </div>
   </form>
 </dialog>
+
+<dialog id="ask">
+  <p id="ask-msg"></p>
+  <div class="actions"><span class="spacer"></span>
+    <button type="button" id="ask-no">Cancelar</button>
+    <button type="button" id="ask-yes" class="primary">OK</button>
+  </div>
+</dialog>
+
+<p id="sync" class="meta" style="text-align:center;margin-top:24px"></p>
 
 <script src="app.js"></script>
 </body>

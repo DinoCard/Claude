@@ -6,18 +6,100 @@ const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')
 const today = () => iso(new Date());
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
+const HOSTED = !!window.LEITURAS_HOSTED; // versão publicada como página: sem rede externa, câmera, downloads diretos ou service worker
 let state = load();
 let tab = 'reading';
 let editingId = null;
 
+const norm = s => ({ books: s.books, log: s.log || [], goal: s.goal || 12, reminder: { ...DEF_REMINDER, ...(s.reminder || {}) } });
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && Array.isArray(s.books)) return { books: s.books, log: s.log || [], goal: s.goal || 12, reminder: { ...DEF_REMINDER, ...(s.reminder || {}) } };
+    if (s && Array.isArray(s.books)) return norm(s);
   } catch (e) { /* ignora */ }
   return { books: [], log: [], goal: 12, reminder: { ...DEF_REMINDER } };
 }
-const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* armazenamento indisponível */ }
+  pushRemote();
+}
+
+// ---- armazenamento na conta (versão publicada) ----
+let remote = null, pushTimer = 0, writing = false, dirty = false;
+const setSync = t => { const n = $('#sync'); if (n) n.textContent = t; };
+function pushRemote() {
+  if (!remote) return;
+  dirty = true; clearTimeout(pushTimer);
+  pushTimer = setTimeout(flushRemote, 500);
+}
+async function flushRemote() {
+  if (writing) return;
+  writing = true;
+  try {
+    while (dirty) {
+      dirty = false;
+      await remote.set({ state: JSON.parse(JSON.stringify(state)), updatedAt: Date.now() });
+    }
+    setSync('☁️ Salvo na sua conta');
+  } catch (e) { setSync('⚠️ Não consegui salvar na conta agora; os dados continuam neste navegador.'); }
+  finally { writing = false; }
+}
+async function initRemote() {
+  if (!HOSTED) return;
+  setSync('Salvo só neste navegador');
+  if (!window.claude || !claude.use) return;
+  try {
+    const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
+    const id = user && await user.id();
+    if (!db || !id) return;
+    const ref = db.doc(`data/users/${id}/leituras`);
+    const snap = await new Promise((res, rej) => {
+      let un = null;
+      const t = setTimeout(() => { if (un) un(); rej(new Error('timeout')); }, 10000);
+      un = ref.onSnapshot(sn => { if (!sn.metadata.fromCache) { clearTimeout(t); un && un(); res(sn); } }, e => { clearTimeout(t); rej(e); });
+    });
+    const saved = snap.exists && snap.data().state;
+    if (saved && Array.isArray(saved.books)) {
+      state = norm(saved); normalizeQueue();
+      try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ok */ }
+      remote = ref; render();
+      setSync('☁️ Salvo na sua conta');
+    } else {
+      remote = ref;
+      if (state.books.length || state.log.length) pushRemote(); // migra o que já existia neste navegador
+      else setSync('☁️ Salvo na sua conta');
+    }
+  } catch (e) { setSync('Salvo só neste navegador (conta indisponível)'); }
+}
+
+// ---- diálogo de aviso/confirmação interno (confirm/alert são bloqueados na página publicada) ----
+function ask(msg, { confirm: yes = true } = {}) {
+  return new Promise(res => {
+    const d = $('#ask');
+    $('#ask-msg').textContent = msg;
+    $('#ask-no').hidden = !yes;
+    const done = v => { d.close(); res(v); };
+    $('#ask-yes').onclick = () => done(true);
+    $('#ask-no').onclick = () => done(false);
+    d.oncancel = () => res(false);
+    d.showModal();
+  });
+}
+
+// ---- gravar arquivo ----
+let canDownload = !HOSTED;
+async function saveFile(filename, data, mime) {
+  if (HOSTED) {
+    try {
+      const dl = await claude.use('downloads');
+      if (!dl) return ask('Download indisponível nesta visualização.', { confirm: false });
+      await dl.save({ filename, data });
+    } catch (e) { if (!e || e.code !== 'declined') ask('Não foi possível salvar o arquivo.', { confirm: false }); }
+    return;
+  }
+  const a = el('a', { href: URL.createObjectURL(new Blob([data], { type: mime })), download: filename });
+  a.click(); URL.revokeObjectURL(a.href);
+}
 
 function el(tag, props = {}, ...kids) {
   const n = document.createElement(tag);
@@ -200,7 +282,7 @@ function checkReminder() {
   box.append(el('div', { class: 'banner' }, el('span', {}, '📖 ' + text),
     el('button', { onclick: () => { tab = cur ? 'reading' : 'want'; render(); } }, cur ? 'Registrar leitura' : 'Ver fila')));
   const r = state.reminder;
-  if (r.lastNotified !== today() && 'Notification' in window && Notification.permission === 'granted') {
+  if (r.lastNotified !== today() && !HOSTED && 'Notification' in window && Notification.permission === 'granted') {
     r.lastNotified = today(); save();
     const opts = { body: text, icon: 'icon.svg', tag: 'leitura-diaria' };
     if ('serviceWorker' in navigator && navigator.serviceWorker.controller) navigator.serviceWorker.ready.then(reg => reg.showNotification('Minhas Leituras', opts));
@@ -219,23 +301,22 @@ function downloadIcs() {
     `UID:${uid()}@leituras`, `DTSTAMP:${stamp}`, `DTSTART:${start}`, 'DURATION:PT30M', 'RRULE:FREQ=DAILY',
     'SUMMARY:📖 Hora de ler', 'DESCRIPTION:Lembrete diário de leitura', 'BEGIN:VALARM', 'ACTION:DISPLAY',
     'DESCRIPTION:Hora de ler', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
-  const a = el('a', { href: URL.createObjectURL(new Blob([ics], { type: 'text/calendar' })), download: 'lembrete-leitura.ics' });
-  a.click(); URL.revokeObjectURL(a.href);
+  saveFile('lembrete-leitura.ics', ics, 'text/calendar');
 }
 
 function reminderCard() {
   const r = state.reminder;
   const on = el('input', { type: 'checkbox', checked: r.enabled, id: 'rem-on' });
-  const time = el('input', { type: 'time', value: r.time, ariaLabel: 'Horário do lembrete' });
+  const time = el('input', { type: 'time', value: r.time, id: 'rem-time', ariaLabel: 'Horário do lembrete' });
   time.style.width = '120px';
   on.addEventListener('change', () => { r.enabled = on.checked; save(); render(); });
   time.addEventListener('change', () => { if (time.value) { r.time = time.value; r.lastNotified = null; save(); render(); } });
-  const perm = 'Notification' in window ? Notification.permission : 'unsupported';
+  const perm = !HOSTED && 'Notification' in window ? Notification.permission : 'unsupported';
   const kids = [el('h3', {}, 'Lembrete diário'),
     el('div', { class: 'progress-row' }, on, el('label', { htmlFor: 'rem-on' }, 'Lembrar-me de ler às'), time),
-    el('p', { class: 'meta' }, 'Se você não tiver registrado leitura no dia, o app mostra um aviso a partir desse horário quando estiver aberto. Para um lembrete que toca mesmo com o app fechado, adicione ao calendário do celular.')];
-  const row = el('div', { class: 'progress-row' }, el('button', { onclick: downloadIcs }, '📅 Adicionar ao calendário (.ics)'));
-  if (perm === 'default') row.append(el('button', { onclick: () => Notification.requestPermission().then(render) }, '🔔 Ativar notificações'));
+    el('p', { class: 'meta' }, 'Se você não tiver registrado leitura no dia, o app mostra um aviso a partir desse horário quando estiver aberto. ' + (canDownload ? 'Para um lembrete que toca mesmo com o app fechado, adicione ao calendário do celular.' : ''))];
+  const row = el('div', { class: 'progress-row' }, canDownload ? el('button', { onclick: downloadIcs }, '📅 Adicionar ao calendário (.ics)') : null);
+  if (!HOSTED && perm === 'default') row.append(el('button', { onclick: () => Notification.requestPermission().then(render) }, '🔔 Ativar notificações'));
   kids.push(row);
   if (perm === 'granted') kids.push(el('p', { class: 'meta' }, '🔔 Notificações ativadas (só com o app aberto ou em segundo plano).'));
   if (perm === 'denied') kids.push(el('p', { class: 'meta' }, 'Notificações bloqueadas no navegador; o aviso aparece só dentro do app.'));
@@ -261,7 +342,7 @@ function card(b) {
   const c = el('div', { class: 'card' });
   const title = el('div', {}, el('h3', {}, b.title), b.author ? el('div', { class: 'author' }, b.author) : null);
   const head = el('div', { class: 'head' }, title, el('button', { onclick: () => openDialog(b.id) }, 'Editar'));
-  if (b.coverId) head.prepend(el('img', { class: 'cover', src: coverUrl(b.coverId), alt: 'Capa de ' + b.title, loading: 'lazy' }));
+  if (b.coverId && !HOSTED) head.prepend(el('img', { class: 'cover', src: coverUrl(b.coverId), alt: 'Capa de ' + b.title, loading: 'lazy' }));
   c.append(head);
 
   if (b.status === 'reading') {
@@ -330,7 +411,7 @@ function renderStats() {
     el('div', { class: 'card' }, el('h3', {}, 'Backup'),
       el('p', { class: 'meta' }, 'Seus dados ficam só neste navegador. Exporte de vez em quando.'),
       el('div', { class: 'progress-row' },
-        el('button', { onclick: exportData }, 'Exportar JSON'),
+        canDownload ? el('button', { onclick: exportData }, 'Exportar JSON') : null,
         el('button', { onclick: () => $('#file').click() }, 'Importar JSON'),
         el('input', { id: 'file', type: 'file', accept: 'application/json', hidden: true, onchange: importData })))
   ];
@@ -338,18 +419,18 @@ function renderStats() {
 const stat = (n, label) => el('div', { class: 'stat' }, el('b', {}, String(n)), label);
 
 function exportData() {
-  const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' })), download: `leituras-${today()}.json` });
-  a.click(); URL.revokeObjectURL(a.href);
+  saveFile(`leituras-${today()}.json`, JSON.stringify(state, null, 2), 'application/json');
 }
 function importData(e) {
   const f = e.target.files[0]; if (!f) return;
-  f.text().then(t => {
+  f.text().then(async t => {
     const s = JSON.parse(t);
     if (!Array.isArray(s.books)) throw new Error();
-    if (!confirm('Substituir todos os dados atuais pelos do arquivo?')) return;
-    state = { books: s.books, log: s.log || [], goal: s.goal || 12, reminder: { ...DEF_REMINDER, ...(s.reminder || {}) } };
+    if (!(await ask('Substituir todos os dados atuais pelos do arquivo?'))) return;
+    state = norm(s); normalizeQueue();
     save(); render();
-  }).catch(() => alert('Arquivo inválido.'));
+  }).catch(() => ask('Arquivo inválido.', { confirm: false }));
+  e.target.value = '';
 }
 
 // ---- diálogo ----
@@ -387,8 +468,8 @@ $('#btn-scan').onclick = startScan;
 $('#btn-stopscan').onclick = stopScan;
 dlg.addEventListener('close', stopScan);
 $('#btn-cancel').onclick = () => dlg.close();
-$('#btn-delete').onclick = () => {
-  if (!confirm('Excluir este livro e seu histórico?')) return;
+$('#btn-delete').onclick = async () => {
+  if (!(await ask('Excluir este livro e seu histórico?'))) return;
   state.books = state.books.filter(x => x.id !== editingId);
   state.log = state.log.filter(l => l.bookId !== editingId);
   normalizeQueue(); save(); dlg.close(); render();
@@ -396,6 +477,11 @@ $('#btn-delete').onclick = () => {
 $('#btn-add').onclick = () => openDialog();
 $('#tabs').addEventListener('click', e => { const t = e.target.dataset.tab; if (t) { tab = t; render(); } });
 
+if (HOSTED) document.querySelectorAll('[data-net]').forEach(n => { n.hidden = true; });
 normalizeQueue();
 render();
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js');
+if (HOSTED) {
+  initRemote();
+  if (window.claude && claude.use) claude.use('downloads').then(d => { canDownload = !!d; if (tab === 'stats') render(); }, () => {});
+}
+if (!HOSTED && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js');

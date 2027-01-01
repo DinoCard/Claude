@@ -164,11 +164,11 @@ async function startScan() {
 
 // Busca em duas fontes: Open Library primeiro, Google Livros como reserva (cobre melhor edições brasileiras).
 async function searchOpenLibrary(qs, limit = 6) {
-  const r = await fetch(`https://openlibrary.org/search.json?limit=${limit}&fields=title,author_name,cover_i,number_of_pages_median,subject,language&` + qs);
+  const r = await fetch(`https://openlibrary.org/search.json?limit=${limit}&fields=title,author_name,cover_i,number_of_pages_median,subject,language,isbn&` + qs);
   if (!r.ok) throw new Error(r.status);
   return ((await r.json()).docs || []).map(d => ({
     title: d.title, authors: d.author_name || [], pages: d.number_of_pages_median || 0,
-    coverId: d.cover_i || null, thumb: d.cover_i ? coverUrl(d.cover_i, 'S') : null, genre: guessGenre((d.subject || []).slice(0, 12)), lang: (d.language || []).includes('por') ? 'pt' : (d.language || [])[0] || ''
+    coverId: d.cover_i || null, thumb: d.cover_i ? coverUrl(d.cover_i, 'S') : null, genre: guessGenre((d.subject || []).slice(0, 12)), lang: (d.language || []).includes('por') ? 'pt' : (d.language || [])[0] || '', isbns: (d.isbn || []).filter(isBrIsbn).slice(0, 3)
   }));
 }
 const safeImg = u => {
@@ -202,7 +202,7 @@ async function searchGoogleBooks(q, { lang = '', max = 6, start = 0 } = {}) {
   }
   return ((await r.json()).items || []).map(it => it.volumeInfo || {}).filter(v => v.title).map(v => {
     const img = safeImg(v.imageLinks && (v.imageLinks.thumbnail || v.imageLinks.smallThumbnail));
-    return { title: v.subtitle && v.title.length < 40 ? `${v.title}: ${v.subtitle}` : v.title, authors: v.authors || [], pages: v.pageCount || 0, coverUrl: img, thumb: img, genre: guessGenre(v.categories), lang: v.language || '' };
+    return { title: v.subtitle && v.title.length < 40 ? `${v.title}: ${v.subtitle}` : v.title, authors: v.authors || [], pages: v.pageCount || 0, coverUrl: img, thumb: img, genre: guessGenre(v.categories), lang: v.language || '', isbns: (v.industryIdentifiers || []).map(i => i.identifier) };
   });
 }
 // BrasilAPI: junta CBL, Mercado Editorial, Open Library e Google Livros; só aceita ISBN.
@@ -213,8 +213,11 @@ async function searchBrasilApi(isbn) {
   const v = await r.json();
   if (!v || !v.title) return [];
   const img = safeImg(v.cover_url);
-  return [{ title: v.subtitle && v.title.length < 40 ? `${v.title}: ${v.subtitle}` : v.title, authors: Array.isArray(v.authors) ? v.authors : [], pages: Number(v.page_count) || 0, coverUrl: img, thumb: img, genre: guessGenre(v.subjects) }];
+  return [{ title: v.subtitle && v.title.length < 40 ? `${v.title}: ${v.subtitle}` : v.title, authors: Array.isArray(v.authors) ? v.authors : [], pages: Number(v.page_count) || 0, coverUrl: img, thumb: img, genre: guessGenre(v.subjects), lang: 'pt', isbns: [v.isbn] }];
 }
+// Brasil: grupos de registro de ISBN 85 e 65 (978-85-… e 978-65-…).
+const isBrIsbn = v => /^97(8)(85|65)/.test(String(v || '').replace(/[^0-9]/g, ''));
+const isBr = d => (d.isbns || []).some(isBrIsbn);
 const norm1 = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 // Tira marcas de edição ("edição especial", "capa dura", "box"…) que atrapalham a busca.
 function cleanQuery(v) {
@@ -254,7 +257,7 @@ async function lookup(kind, value) {
   const seen = new Set();
   const isPt = d => d.lang === 'pt' || /^pt/.test(d.lang || '');
   return docs.filter(d => { const k = norm1(d.title) + '|' + norm1(d.authors[0]); if (seen.has(k)) return false; seen.add(k); return true; })
-    .sort((a, b) => isPt(b) - isPt(a)).slice(0, 60);
+    .sort((a, b) => (isBr(b) - isBr(a)) || (isPt(b) - isPt(a))).slice(0, 80);
 }
 
 function srcNote() {
@@ -272,7 +275,7 @@ async function runSearch(kind, value, autoPick = false) {
       box.replaceChildren(el('p', { class: 'meta' }, 'Nada encontrado — edições especiais muitas vezes não estão nessas bases. Preencha à mão e use “Foto da capa” para cadastrar a sua edição.'), srcNote());
       return;
     }
-    const btns = docs.map(d => el('button', {
+    const mkBtn = d => el('button', {
       type: 'button', class: 'result', onclick: () => {
         form.elements.title.value = d.title || form.elements.title.value;
         form.elements.author.value = d.authors[0] || form.elements.author.value;
@@ -282,8 +285,18 @@ async function runSearch(kind, value, autoPick = false) {
         box.replaceChildren(el('p', { class: 'meta' }, (pickedCover || pickedCoverUrl) ? '✓ Dados e capa selecionados.' : '✓ Dados selecionados (sem capa disponível).'));
       }
     }, d.thumb ? el('img', { src: d.thumb, alt: '', loading: 'lazy' }) : el('span', { class: 'nocover' }, '📕'),
-      el('span', {}, el('b', {}, d.title), el('br'), d.authors.slice(0, 2).join(', ') + (d.pages ? ` · ${d.pages} págs` : '') + (d.lang ? ` · ${d.lang.slice(0, 2).toUpperCase()}` : ''))));
-    box.replaceChildren(...(btns.length > 1 ? [el('p', { class: 'meta' }, `${btns.length} resultados — toque no certo`)] : []), ...btns, srcNote());
+      el('span', {}, el('b', {}, d.title), el('br'), d.authors.slice(0, 2).join(', ') + (d.pages ? ` · ${d.pages} págs` : '') + (isBr(d) ? ' · 🇧🇷 Brasil' : d.lang ? ` · ${d.lang.slice(0, 2).toUpperCase()}` : '')));
+    const nBr = docs.filter(isBr).length;
+    let onlyBr = nBr > 0;
+    const paint = () => {
+      const list = onlyBr ? docs.filter(isBr) : docs;
+      const toggle = nBr && nBr < docs.length ? el('button', { type: 'button', class: 'chip', onclick: () => { onlyBr = !onlyBr; paint(); } }, onlyBr ? `🇧🇷 Só edições do Brasil (${nBr}) — tocar para ver todas (${docs.length})` : `Mostrando todas (${docs.length}) — tocar para só Brasil (${nBr})`) : null;
+      const btns = list.map(mkBtn);
+      box.replaceChildren(...(list.length > 1 ? [el('p', { class: 'meta' }, `${list.length} resultados — toque no certo`)] : []), toggle, ...btns, srcNote());
+      box.scrollTop = 0;
+      return btns;
+    };
+    const btns = paint();
     if (autoPick && btns.length === 1) btns[0].click();
   } catch (e) {
     box.replaceChildren(el('p', { class: 'meta' }, 'Não foi possível buscar agora (sem conexão?). Você pode preencher manualmente.'));
@@ -668,7 +681,7 @@ function daysCard() {
     rows.length > shown.length ? el('p', { class: 'meta', style: 'margin:8px 0 0' }, `Mostrando os ${shown.length} mais recentes de ${rows.length}.`) : null);
 }
 
-const APP_VERSION = 'v14';
+const APP_VERSION = 'v15';
 function searchCard() {
   const inp = el('input', { type: 'text', value: gbKey(), placeholder: 'Cole aqui (opcional)', autocomplete: 'off', spellcheck: false, ariaLabel: 'Chave da API do Google Livros' });
   inp.addEventListener('change', () => { try { const v = inp.value.trim(); if (v) localStorage.setItem('leituras.gbkey', v); else localStorage.removeItem('leituras.gbkey'); } catch (e) { /* ok */ } });

@@ -29,6 +29,17 @@
     <h2 id="dlg-title">Novo livro</h2>
     <label>Título <input name="title" required maxlength="200"></label>
     <label>Autor <input name="author" maxlength="200"></label>
+    <label>ISBN
+      <span class="isbn-row">
+        <input id="isbn" inputmode="numeric" placeholder="978…" maxlength="17">
+        <button type="button" id="btn-isbn">Buscar</button>
+        <button type="button" id="btn-scan" aria-label="Escanear código de barras">📷</button>
+      </span>
+    </label>
+    <div id="scan" hidden>
+      <video id="video" playsinline muted></video>
+      <button type="button" id="btn-stopscan">Fechar câmera</button>
+    </div>
     <button type="button" id="btn-search">🔍 Buscar capa e dados (Open Library)</button>
     <div id="results"></div>
     <div class="row">

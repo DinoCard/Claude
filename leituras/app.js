@@ -46,17 +46,48 @@ function moveInQueue(b, to) {
 const coverUrl = (id, size = 'M') => `https://covers.openlibrary.org/b/id/${id}-${size}.jpg`;
 let pickedCover = null;
 
-async function searchBooks() {
+const note = t => $('#results').replaceChildren(el('p', { class: 'meta' }, t));
+function searchBooks() {
   const q = [form.elements.title.value, form.elements.author.value].join(' ').trim();
+  if (!q) return note('Digite um título primeiro.');
+  runSearch('q=' + encodeURIComponent(q));
+}
+function searchIsbn() {
+  const isbn = $('#isbn').value.replace(/[^0-9Xx]/g, '');
+  if (isbn.length !== 10 && isbn.length !== 13) return note('ISBN inválido: use 10 ou 13 dígitos.');
+  runSearch('isbn=' + isbn, true);
+}
+
+let stream = null, scanTimer = null;
+function stopScan() {
+  clearInterval(scanTimer);
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; $('#scan').hidden = true;
+}
+async function startScan() {
+  if (!('BarcodeDetector' in window) || !navigator.mediaDevices) return note('Este navegador não lê código de barras. Digite o ISBN (ou use o Chrome no Android).');
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); }
+  catch (e) { return note('Sem acesso à câmera. Digite o ISBN manualmente.'); }
+  const v = $('#video'); v.srcObject = stream; await v.play();
+  $('#scan').hidden = false;
+  const det = new BarcodeDetector({ formats: ['ean_13'] });
+  scanTimer = setInterval(async () => {
+    try {
+      const codes = await det.detect(v);
+      if (codes.length) { stopScan(); $('#isbn').value = codes[0].rawValue; searchIsbn(); }
+    } catch (e) { /* tenta no próximo quadro */ }
+  }, 300);
+}
+
+async function runSearch(qs, autoPick = false) {
   const box = $('#results');
-  if (!q) { box.replaceChildren(el('p', { class: 'meta' }, 'Digite um título primeiro.')); return; }
   box.replaceChildren(el('p', { class: 'meta' }, 'Buscando…'));
   try {
-    const r = await fetch('https://openlibrary.org/search.json?limit=6&fields=title,author_name,cover_i,number_of_pages_median&q=' + encodeURIComponent(q));
+    const r = await fetch('https://openlibrary.org/search.json?limit=6&fields=title,author_name,cover_i,number_of_pages_median&' + qs);
     if (!r.ok) throw new Error(r.status);
     const docs = (await r.json()).docs || [];
     if (!docs.length) { box.replaceChildren(el('p', { class: 'meta' }, 'Nada encontrado.')); return; }
-    box.replaceChildren(...docs.map(d => el('button', {
+    const btns = docs.map(d => el('button', {
       type: 'button', class: 'result', onclick: () => {
         form.elements.title.value = d.title || form.elements.title.value;
         form.elements.author.value = (d.author_name || [])[0] || form.elements.author.value;
@@ -65,7 +96,9 @@ async function searchBooks() {
         box.replaceChildren(el('p', { class: 'meta' }, pickedCover ? '✓ Dados e capa selecionados.' : '✓ Dados selecionados (sem capa disponível).'));
       }
     }, d.cover_i ? el('img', { src: coverUrl(d.cover_i, 'S'), alt: '', loading: 'lazy' }) : el('span', { class: 'nocover' }, '📕'),
-      el('span', {}, el('b', {}, d.title), el('br'), (d.author_name || []).slice(0, 2).join(', ') + (d.number_of_pages_median ? ` · ${d.number_of_pages_median} págs` : '')))));
+      el('span', {}, el('b', {}, d.title), el('br'), (d.author_name || []).slice(0, 2).join(', ') + (d.number_of_pages_median ? ` · ${d.number_of_pages_median} págs` : ''))));
+    box.replaceChildren(...btns);
+    if (autoPick && btns.length === 1) btns[0].click();
   } catch (e) {
     box.replaceChildren(el('p', { class: 'meta' }, 'Não foi possível buscar agora (sem conexão?). Você pode preencher manualmente.'));
   }
@@ -232,6 +265,10 @@ form.addEventListener('submit', () => {
   normalizeQueue(); save(); tab = b.status; render();
 });
 $('#btn-search').onclick = searchBooks;
+$('#btn-isbn').onclick = searchIsbn;
+$('#btn-scan').onclick = startScan;
+$('#btn-stopscan').onclick = stopScan;
+dlg.addEventListener('close', stopScan);
 $('#btn-cancel').onclick = () => dlg.close();
 $('#btn-delete').onclick = () => {
   if (!confirm('Excluir este livro e seu histórico?')) return;

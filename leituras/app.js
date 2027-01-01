@@ -104,6 +104,51 @@ async function runSearch(qs, autoPick = false) {
   }
 }
 
+let focusId = null;
+function handle(b, c, pos, n) {
+  const h = el('div', { class: 'handle', tabIndex: 0, role: 'button', title: 'Arraste para reordenar', ariaLabel: `Reordenar: ${b.title}. Use as setas ou arraste.` }, '⠿');
+  h.dataset.id = b.id;
+  h.addEventListener('keydown', e => {
+    const to = e.key === 'ArrowUp' ? pos - 1 : e.key === 'ArrowDown' ? pos + 1 : null;
+    if (to === null) return;
+    e.preventDefault();
+    if (to >= 0 && to < n) { focusId = b.id; moveInQueue(b, to); }
+  });
+  let drag = null;
+  h.addEventListener('pointerdown', e => {
+    if (e.button > 0) return;
+    const cards = [...document.querySelectorAll('#view .card.queued')];
+    const rects = cards.map(x => x.getBoundingClientRect());
+    drag = { y0: e.clientY, cards, centers: rects.map(r => r.top + r.height / 2), h: rects[pos].height + 12, target: pos };
+    h.setPointerCapture(e.pointerId);
+    c.classList.add('dragging');
+    e.preventDefault();
+  });
+  h.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dy = e.clientY - drag.y0;
+    c.style.transform = `translateY(${dy}px)`;
+    const mid = drag.centers[pos] + dy;
+    drag.target = drag.centers.filter((cy, j) => j !== pos && cy < mid).length;
+    drag.cards.forEach((x, j) => {
+      if (j === pos) return;
+      const down = pos < drag.target && j > pos && j <= drag.target;
+      const up = pos > drag.target && j < pos && j >= drag.target;
+      x.style.transform = down ? `translateY(${-drag.h}px)` : up ? `translateY(${drag.h}px)` : '';
+    });
+  });
+  const end = commit => {
+    if (!drag) return;
+    const { target, cards } = drag; drag = null;
+    c.classList.remove('dragging');
+    if (commit && target !== pos) { focusId = b.id; moveInQueue(b, target); }
+    else cards.forEach(x => { x.style.transform = ''; });
+  };
+  h.addEventListener('pointerup', () => end(true));
+  h.addEventListener('pointercancel', () => end(false));
+  return h;
+}
+
 function logPages(bookId, pages) {
   if (pages > 0) state.log.push({ id: uid(), bookId, date: today(), pages });
 }
@@ -137,6 +182,7 @@ function render() {
     return v.append(el('p', { class: 'empty' }, msg + ' Toque em “+ Novo livro”.'));
   }
   v.append(...list.map(card));
+  if (focusId) { const f = $(`[data-id="${focusId}"]`); if (f) f.focus(); focusId = null; }
 }
 
 function card(b) {
@@ -159,10 +205,8 @@ function card(b) {
     c.classList.add('queued');
     head.prepend(el('div', { class: 'pos' + (pos === 0 ? ' next' : '') }, String(pos + 1)));
     c.append(el('div', { class: 'meta' }, (pos === 0 ? 'Próxima leitura' : `${pos + 1}º na fila`) + (b.totalPages ? ` · ${b.totalPages} páginas` : '')));
+    head.prepend(handle(b, c, pos, q.length));
     c.append(el('div', { class: 'progress-row' },
-      el('button', { disabled: pos === 0, ariaLabel: 'Subir', onclick: () => moveInQueue(b, pos - 1) }, '▲'),
-      el('button', { disabled: pos === q.length - 1, ariaLabel: 'Descer', onclick: () => moveInQueue(b, pos + 1) }, '▼'),
-      pos > 1 ? el('button', { onclick: () => moveInQueue(b, 0) }, 'Para o topo') : null,
       el('button', { class: 'primary', onclick: () => { b.status = 'reading'; b.startedAt = today(); normalizeQueue(); save(); tab = 'reading'; render(); } }, 'Começar a ler')));
   } else {
     c.append(el('div', { class: 'stars' }, stars(b.rating)));

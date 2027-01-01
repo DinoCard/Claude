@@ -47,3 +47,7 @@ button:disabled{opacity:.35;cursor:default}
 .result img,.nocover{width:36px;height:54px;object-fit:cover;flex:none;border-radius:3px;text-align:center;font-size:1.6rem}
 .isbn-row{display:flex;gap:6px;margin-top:4px}.isbn-row input{flex:1}
 #scan{margin:8px 0;text-align:center}#video{width:100%;max-height:240px;background:#000;border-radius:8px;object-fit:cover}
+.handle{flex:none;width:28px;height:32px;display:flex;align-items:center;justify-content:center;cursor:grab;touch-action:none;user-select:none;color:var(--muted);font-size:1.3rem;border-radius:6px}
+.handle:focus-visible{outline:2px solid var(--accent)}
+.card.queued{transition:transform .15s}
+.card.dragging{transition:none;position:relative;z-index:2;box-shadow:0 8px 20px #0004;cursor:grabbing}

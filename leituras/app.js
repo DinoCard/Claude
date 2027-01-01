@@ -223,7 +223,7 @@ async function textSearch(value) {
   const okv = r => (r.status === 'fulfilled' ? r.value : null);
   let anyOk = false;
   const run = async (fns) => { const rs = await Promise.allSettled(fns); anyOk = anyOk || rs.some(r => r.status === 'fulfilled'); return rs.flatMap(r => okv(r) || []); };
-  const gb = o => track('Google Livros', searchGoogleBooks(value, o));
+  const gb = o => track(o.lang ? 'Google (só PT)' : 'Google (todos)', searchGoogleBooks(value, o));
   const docs = await run([gb({ lang: 'pt', max: 40 }), gb({ lang: 'pt', max: 40, start: 40 }), gb({ max: 40 })]);
   if (!anyOk) throw new Error('offline');
   return docs;
@@ -253,7 +253,7 @@ async function lookup(kind, value) {
 
 function srcNote() {
   const parts = Object.entries(srcStatus).map(([n, o]) => o.ok ? `${n} ✓ (${o.n})` : `${n} ✗ ${o.why}`);
-  const tip = srcStatus['Google Livros'] && !srcStatus['Google Livros'].ok && !gbKey() ? ' Nenhuma chave do Google cadastrada neste aparelho: cole a sua em Progresso → Busca de livros.' : '';
+  const tip = Object.entries(srcStatus).some(([n, o]) => /^Google/.test(n) && !o.ok) && !gbKey() ? ' Nenhuma chave do Google cadastrada neste aparelho: cole a sua em Progresso → Busca de livros.' : '';
   return el('p', { class: 'meta srcnote' }, (parts.length ? 'Fontes: ' + parts.join(' · ') + '.' : '') + tip);
 }
 async function runSearch(kind, value, autoPick = false) {
@@ -672,7 +672,7 @@ function daysCard() {
     rows.length > shown.length ? el('p', { class: 'meta', style: 'margin:8px 0 0' }, `Mostrando os ${shown.length} mais recentes de ${rows.length}.`) : null);
 }
 
-const APP_VERSION = 'v16';
+const APP_VERSION = 'v17';
 function searchCard() {
   const inp = el('input', { type: 'text', value: gbKey(), placeholder: 'Cole aqui (opcional)', autocomplete: 'off', spellcheck: false, ariaLabel: 'Chave da API do Google Livros' });
   inp.addEventListener('change', () => { try { const v = inp.value.trim(); if (v) localStorage.setItem('leituras.gbkey', v); else localStorage.removeItem('leituras.gbkey'); } catch (e) { /* ok */ } });

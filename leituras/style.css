@@ -250,3 +250,7 @@ dialog[open]{animation:sheet .32s cubic-bezier(.2,.8,.2,1)}
 .goalcard{margin-bottom:14px}
 .goalrow+.goalrow{margin-top:12px}
 .pbar.ok i{background:linear-gradient(90deg,#f0a04b,#e58a4b)}
+
+.remain{margin:8px 0 0;font-size:.88rem;color:var(--ink)}
+.remain b{color:var(--primary)}
+.remain small{color:var(--muted);font-size:.72rem}

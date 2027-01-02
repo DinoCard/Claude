@@ -636,6 +636,25 @@ function timerStop(b) {
   render();
 }
 setInterval(() => { const t = timerGet(); document.querySelectorAll('.clock').forEach(n => { if (t) n.textContent = '⏱ ' + fmtClock(Date.now() - t.t); }); }, 1000);
+// Tempo restante: usa o seu ritmo no livro, depois o ritmo geral cronometrado e, sem dados, 40 págs/hora.
+function speedFor(b) {
+  const minsOf = id => state.log.filter(l => l.bookId === id).reduce((s, l) => s + (l.min || 0), 0);
+  const mb = minsOf(b.id);
+  if (mb >= 10 && b.currentPage > 0) return { pph: b.currentPage / (mb / 60), src: 'seu ritmo neste livro' };
+  let pages = 0, mins = 0;
+  state.books.forEach(x => { const m = minsOf(x.id); if (m >= 10 && x.currentPage > 0) { pages += x.currentPage; mins += m; } });
+  if (mins >= 30) return { pph: pages / (mins / 60), src: 'seu ritmo médio' };
+  return { pph: 40, src: 'estimativa de 40 págs/hora; use o cronômetro para personalizar' };
+}
+function remainingInfo(b) {
+  if (!(b.totalPages > 0)) return null;
+  const rem = b.totalPages - b.currentPage;
+  if (rem <= 0) return null;
+  const { pph, src } = speedFor(b);
+  const min = Math.max(1, Math.round(rem / pph * 60 / 5) * 5 || 5);
+  const txt = min >= 60 ? `${Math.floor(min / 60)}h${min % 60 ? pad(min % 60) : ''}` : `${min}min`;
+  return el('div', { class: 'remain', title: src }, el('b', {}, '⏳ ≈ ' + txt), ` restantes · ${rem} págs`, el('small', {}, ' (' + src + ')'));
+}
 function paceInfo(b) {
   const logs = state.log.filter(l => l.bookId === b.id);
   const bits = [];
@@ -676,6 +695,7 @@ function card(b) {
     c.append(el('div', { class: 'pline' },
       el('span', {}, 'Parou na página ', el('b', {}, String(b.currentPage)), b.totalPages ? ` de ${b.totalPages}` : ''),
       el('span', {}, b.pausedAt ? `desde ${fmtDate(b.pausedAt)}` : '')));
+    const rp = remainingInfo(b); if (rp) c.append(rp);
     c.append(el('div', { class: 'controls' },
       el('button', { class: 'primary', onclick: () => { b.status = 'reading'; b.pausedAt = null; save(); tab = 'reading'; render(); } }, '▶ Retomar'),
       el('span', { class: 'spacer' }),
@@ -685,6 +705,7 @@ function card(b) {
     c.append(el('div', { class: 'pline' },
       el('span', {}, 'Página ', el('b', {}, String(b.currentPage)), b.totalPages ? ` de ${b.totalPages}` : ''),
       el('span', {}, (b.totalPages ? `${pct(b)}%` : '') + (b.startedAt ? ` · desde ${fmtDate(b.startedAt)}` : ''))));
+    const ri = remainingInfo(b); if (ri) c.append(ri);
     const pi = paceInfo(b); if (pi) c.append(pi);
     const tm = timerGet(), running = tm && tm.id === b.id;
     c.append(running
@@ -955,7 +976,7 @@ function daysCard() {
     rows.length > shown.length ? el('p', { class: 'meta', style: 'margin:8px 0 0' }, `Mostrando os ${shown.length} mais recentes de ${rows.length}.`) : null);
 }
 
-const APP_VERSION = 'v25';
+const APP_VERSION = 'v26';
 function searchCard() {
   const inp = el('input', { type: 'text', value: gbKey(), placeholder: 'Cole aqui (opcional)', autocomplete: 'off', spellcheck: false, ariaLabel: 'Chave da API do Google Livros' });
   inp.addEventListener('change', () => { try { const v = inp.value.trim(); if (v) localStorage.setItem('leituras.gbkey', v); else localStorage.removeItem('leituras.gbkey'); } catch (e) { /* ok */ } });
